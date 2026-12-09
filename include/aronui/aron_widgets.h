@@ -104,6 +104,25 @@ typedef struct {
 
 bool aron_textbox(AronCtx *ui, const char *id, char *buf, size_t cap, const AronTextBoxCfg *opt_cfg);
 
+/* ---- Container & Overlay Widgets ---- */
+
+void aron_scroll_begin(AronCtx *ui, const char *id, float w, float h);
+void aron_scroll_end(AronCtx *ui);
+
+typedef void (*AronVirtualRowFn)(AronCtx *ui, int row_idx, void *user_data);
+
+void aron_virtual_list(AronCtx *ui, const char *id, int total_rows, float row_height,
+                       float w, float h, AronVirtualRowFn row_fn, void *user_data);
+
+bool aron_combobox(AronCtx *ui, const char *id, const char **items, int count,
+                   int *selected_idx, float width);
+
+bool aron_modal_begin(AronCtx *ui, const char *id, const char *title, bool *open, float width);
+void aron_modal_end(AronCtx *ui);
+
+void aron_toast(AronCtx *ui, const char *id, const char *msg, AronTone tone, bool *visible);
+void aron_tooltip(AronCtx *ui, const char *text);
+
 #ifdef __cplusplus
 }
 #endif

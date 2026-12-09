@@ -1477,6 +1477,129 @@ static void test_inputs_and_textbox_utf8_editing(void) {
     aron_tester_destroy(t);
 }
 
+typedef struct {
+    int vlist_calls;
+    int vlist_min_row;
+    int vlist_max_row;
+    int behind_clicks;
+    int hidden_scroll_clicks;
+    int combo_idx;
+    bool modal_open;
+    bool toast_open;
+} TestTask9State;
+
+static void test_vlist_row_cb(AronCtx *ui, int row_idx, void *ud) {
+    TestTask9State *st = (TestTask9State *)ud;
+    st->vlist_calls++;
+    if (st->vlist_calls == 1 || row_idx < st->vlist_min_row) st->vlist_min_row = row_idx;
+    if (st->vlist_calls == 1 || row_idx > st->vlist_max_row) st->vlist_max_row = row_idx;
+    aron_label(ui, "Row Item", ARON_FONT_BODY, (AronColor){0});
+}
+
+static void test_task9_ui(AronCtx *ui, void *ud) {
+    TestTask9State *st = (TestTask9State *)ud;
+    st->vlist_calls = 0;
+    st->vlist_min_row = 0;
+    st->vlist_max_row = -1;
+
+    ARON_ROW(ui, &(AronBoxCfg){
+        .id = "t9_root",
+        .width = ARON_GROW(1.0f),
+        .height = ARON_GROW(1.0f),
+        .padding = ARON_PAD(16.0f),
+        .gap = 16.0f
+    }) {
+        ARON_COL(ui, &(AronBoxCfg){.width = ARON_FIXED(260.0f), .gap = 12.0f}) {
+            const char *flavors[] = {"Vanilla", "Matcha", "Espresso", "Caramel"};
+            (void)aron_combobox(ui, "flavor_combo", flavors, 4, &st->combo_idx, 220.0f);
+
+            if (aron_button(ui, "Behind Combo", &(AronBtnCfg){.width = 220.0f})) {
+                st->behind_clicks++;
+            }
+            aron_tooltip(ui, "Should not fire behind overlay");
+
+            aron_scroll_begin(ui, "clip_scroll", 220.0f, 120.0f);
+            for (int i = 0; i < 8; ++i) {
+                char bname[32];
+                (void)snprintf(bname, sizeof(bname), "ScrollBtn_%d", i);
+                if (aron_button(ui, bname, &(AronBtnCfg){.width = 180.0f, .height = 30.0f})) {
+                    if (i == 6) st->hidden_scroll_clicks++;
+                }
+            }
+            aron_scroll_end(ui);
+        }
+
+        aron_virtual_list(ui, "big_vlist", 10000, 32.0f, 260.0f, 200.0f, test_vlist_row_cb, st);
+    }
+
+    if (aron_modal_begin(ui, "t9_modal", "Confirm Action", &st->modal_open, 340.0f)) {
+        aron_label(ui, "Proceed with changes?", ARON_FONT_BODY, (AronColor){0});
+        aron_modal_end(ui);
+    }
+
+    aron_toast(ui, "t9_toast", "Saved cleanly", ARON_TONE_OK, &st->toast_open);
+}
+
+static void test_scroll_virtual_list_combo_modal_toast(void) {
+    TestTask9State st;
+    memset(&st, 0, sizeof(st));
+    st.toast_open = true;
+
+    AronTester *t = aron_tester_create(800, 600, 96u, test_task9_ui, &st);
+    TEST_CHECK(t != NULL);
+    aron_tester_render(t);
+    aron_tester_render(t);
+
+    /* 1. VirtualList virtualization check (< 30 row callbacks out of 10,000 rows) */
+    TEST_CHECK(st.vlist_calls > 0 && st.vlist_calls < 30);
+    TEST_CHECK(st.vlist_min_row == 0);
+
+    AronRect rv = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "big_vlist", &rv));
+    aron_tester_mouse_wheel(t, rv.x + rv.w * 0.5f, rv.y + rv.h * 0.5f, -5.0f);
+    TEST_CHECK(st.vlist_calls > 0 && st.vlist_calls < 30);
+    TEST_CHECK(st.vlist_min_row > 0);
+
+    /* 2. ScrollView clip bounds hit-blocking */
+    AronRect r_hidden = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "ScrollBtn_6", &r_hidden));
+    aron_tester_mouse_click(t, r_hidden.x + r_hidden.w * 0.5f, r_hidden.y + r_hidden.h * 0.5f);
+    TEST_CHECK(st.hidden_scroll_clicks == 0);
+
+    /* 3. ComboBox overlay isolation: click opens, option updates & doesn't click behind, outside dismisses */
+    AronRect rc = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "flavor_combo", &rc));
+    aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
+
+    AronRect r_matcha = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Matcha", &r_matcha));
+    aron_tester_mouse_click(t, r_matcha.x + r_matcha.w * 0.5f, r_matcha.y + r_matcha.h * 0.5f);
+    TEST_CHECK(st.combo_idx == 1);
+    TEST_CHECK(st.behind_clicks == 0);
+
+    /* Reopen ComboBox, click outside right over "Behind Combo" -> dismisses WITHOUT clicking it */
+    aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
+    AronRect r_m2 = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Espresso", &r_m2));
+    AronRect r_behind = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Behind Combo", &r_behind));
+    aron_tester_mouse_click(t, r_behind.x + r_behind.w * 0.5f, r_behind.y + r_behind.h * 0.5f);
+    TEST_CHECK(!aron_tester_get_rect(t, "Espresso", &r_m2));
+    TEST_CHECK(st.behind_clicks == 0);
+
+    /* 4. Modal scrim blocking & Escape dismissal */
+    st.modal_open = true;
+    aron_tester_render(t);
+    aron_tester_render(t);
+    aron_tester_mouse_click(t, r_behind.x + r_behind.w * 0.5f, r_behind.y + r_behind.h * 0.5f);
+    TEST_CHECK(st.behind_clicks == 0);
+    aron_tester_key(t, ARON_KEY_ESCAPE, 0u, true);
+    aron_tester_key(t, ARON_KEY_ESCAPE, 0u, false);
+    TEST_CHECK(st.modal_open == false);
+
+    aron_tester_destroy(t);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
@@ -1487,6 +1610,7 @@ int main(void) {
     test_ctx_relayout_guard_and_headless_tester();
     test_chrome_nav_tabs_and_display_widgets();
     test_inputs_and_textbox_utf8_editing();
-    printf("All Task 1-8 tests passed.\n");
+    test_scroll_virtual_list_combo_modal_toast();
+    printf("All Task 1-9 tests passed.\n");
     return 0;
 }
