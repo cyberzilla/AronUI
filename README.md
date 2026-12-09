@@ -1,6 +1,6 @@
 # AronUI
 
-Lightweight, standalone, modern C11 desktop UI framework for Windows (Win10/Win11), inspired by Fluent/WinUI 3 aesthetics and NanoUI's clean architecture while maintaining strict Core / Platform / Backend boundaries for future OS and GPU shader ports.
+Lightweight, standalone, modern C11 desktop UI framework for Windows (Win10/Win11) with a clean architecture and strict Core / Platform / Backend boundaries for future OS and GPU shader ports.
 
 ## Highlights
 
