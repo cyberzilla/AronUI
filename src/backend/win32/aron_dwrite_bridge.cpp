@@ -598,6 +598,11 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
         float uni = rc->radius > 0.0f ? rc->radius : 0.0f;
         r[0] = r[1] = r[2] = r[3] = uni;
     }
+    float max_r = (rc->bounds.w < rc->bounds.h ? rc->bounds.w : rc->bounds.h) * 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        if (r[i] > max_r) r[i] = max_r;
+        if (r[i] < 0.0f) r[i] = 0.0f;
+    }
     bool uniform = (fabsf(r[0] - r[1]) < 0.01f && fabsf(r[0] - r[2]) < 0.01f && fabsf(r[0] - r[3]) < 0.01f);
 
     /* Soft layered elevation shadow (lightweight cached-style multi-ring pass) */

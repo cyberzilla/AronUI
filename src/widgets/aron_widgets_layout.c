@@ -136,18 +136,29 @@ static void aron__paint_caption_glyph(AronCtx *ui, const AronLayoutNode *node,
         }
     } else {
         /* Close button: crisp multiplication glyph centered */
-        aron_cmd_push_text(cmds, ARON_FONT_SUBTITLE, "\xC3\x97", b, p->fg, ARON_TEXT_ALIGN_CENTER, false);
+        AronVec2 m = aron_ctx_measure_text(ui, ARON_FONT_SUBTITLE, "\xC3\x97", 100.0f, false);
+        AronRect tb = b;
+        if (m.y > 0.0f && b.h > m.y) {
+            tb.y = b.y + (b.h - m.y) * 0.5f - 1.0f;
+            tb.h = m.y + 2.0f;
+        }
+        aron_cmd_push_text(cmds, ARON_FONT_SUBTITLE, "\xC3\x97", tb, p->fg, ARON_TEXT_ALIGN_CENTER, false);
     }
 }
 
 static void aron__paint_status_glyph(AronCtx *ui, const AronLayoutNode *node,
                                      AronCmdList *cmds, void *data) {
-    (void)ui;
     const AronGlyphBadgePaint *p = (const AronGlyphBadgePaint *)data;
     if (node == NULL || cmds == NULL || p == NULL || p->glyph == NULL) {
         return;
     }
-    aron_cmd_push_text(cmds, ARON_FONT_CAPTION, p->glyph, node->bounds,
+    AronRect tb = node->bounds;
+    AronVec2 m = aron_ctx_measure_text(ui, ARON_FONT_CAPTION, p->glyph, 100.0f, false);
+    if (m.y > 0.0f && tb.h > m.y) {
+        tb.y = node->bounds.y + (node->bounds.h - m.y) * 0.5f;
+        tb.h = m.y;
+    }
+    aron_cmd_push_text(cmds, ARON_FONT_CAPTION, p->glyph, tb,
                        p->fg, ARON_TEXT_ALIGN_CENTER, false);
 }
 
@@ -164,6 +175,7 @@ static void aron__paint_progress(AronCtx *ui, const AronLayoutNode *node,
     rc.color = p->fill;
     rc.radius = b.h * 0.5f;
 
+    aron_cmd_push_clip(cmds, b, b.h * 0.5f);
     if (p->indeterminate) {
         float seg_w = b.w * 0.34f;
         if (seg_w < 24.0f) seg_w = 24.0f;
@@ -184,6 +196,7 @@ static void aron__paint_progress(AronCtx *ui, const AronLayoutNode *node,
             aron_cmd_push_rect(cmds, &rc);
         }
     }
+    aron_cmd_pop_clip(cmds);
 }
 
 static void aron__paint_tab_indicator(AronCtx *ui, const AronLayoutNode *node,

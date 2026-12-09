@@ -71,10 +71,15 @@ enable_testing()
 
 add_executable(aronui_tests
     tests/aronui_tests.c
+    examples/gallery.c
 )
 
 target_link_libraries(aronui_tests PRIVATE aronui)
-target_include_directories(aronui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(aronui_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/examples
+)
+target_compile_definitions(aronui_tests PRIVATE ARON_GALLERY_NO_MAIN)
 
 if(MSVC)
     target_compile_options(aronui_tests PRIVATE /W4 /utf-8)
@@ -83,3 +88,18 @@ else()
 endif()
 
 add_test(NAME aronui_tests COMMAND aronui_tests)
+
+add_executable(aronui_gallery WIN32
+    examples/gallery.c
+    examples/gallery.rc
+)
+
+target_link_libraries(aronui_gallery PRIVATE aronui)
+target_include_directories(aronui_gallery PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/examples)
+
+if(MSVC)
+    target_compile_options(aronui_gallery PRIVATE /W4 /utf-8)
+    target_link_options(aronui_gallery PRIVATE /MANIFEST:NO /ENTRY:mainCRTStartup)
+else()
+    target_compile_options(aronui_gallery PRIVATE -Wall -Wextra -Wpedantic)
+endif()

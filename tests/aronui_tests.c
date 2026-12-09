@@ -4,6 +4,11 @@
 #include "aronui/aronui.h"
 #include "aronui/aron_widgets.h"
 #include "aronui/aron_test.h"
+#include "../examples/gallery.h"
+
+#ifdef _WIN32
+#include <direct.h>
+#endif
 #include "core/aron_internal.h"
 #include "backend/win32/aron_dwrite_bridge.h"
 
@@ -1600,6 +1605,58 @@ static void test_scroll_virtual_list_combo_modal_toast(void) {
     aron_tester_destroy(t);
 }
 
+static void test_gallery_snapshot_light_and_dark(void) {
+#ifdef _WIN32
+    (void)_mkdir("test_artifacts");
+#endif
+    AronGalleryState st;
+    aron_gallery_state_init(&st);
+
+    AronTester *t = aron_tester_create(960, 640, 96u, aron_gallery_render, &st);
+    TEST_CHECK(t != NULL);
+    aron_tester_render(t);
+    aron_tester_render(t);
+
+    AronColor light_px = aron_tester_sample_pixel(t, 320, 300);
+    TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_light.png"));
+
+    /* Navigate tabs and sidebar pages */
+    AronRect nav_inputs = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Inputs", &nav_inputs));
+    aron_tester_mouse_click(t, nav_inputs.x + nav_inputs.w * 0.5f, nav_inputs.y + nav_inputs.h * 0.5f);
+    TEST_CHECK(st.nav_page == 1);
+
+    AronRect nav_lists = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Lists & Overlays", &nav_lists));
+    aron_tester_mouse_click(t, nav_lists.x + nav_lists.w * 0.5f, nav_lists.y + nav_lists.h * 0.5f);
+    TEST_CHECK(st.nav_page == 2);
+
+    AronRect nav_over = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Overview", &nav_over));
+    aron_tester_mouse_click(t, nav_over.x + nav_over.w * 0.5f, nav_over.y + nav_over.h * 0.5f);
+    TEST_CHECK(st.nav_page == 0);
+
+    AronRect tab_metrics = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Architecture", &tab_metrics));
+    aron_tester_mouse_click(t, tab_metrics.x + tab_metrics.w * 0.5f, tab_metrics.y + tab_metrics.h * 0.5f);
+    TEST_CHECK(st.overview_tab == 1);
+
+    /* Switch to Dark mode and verify pixel luminance shift + 144 DPI */
+    aron_set_theme_mode(aron_tester_ctx(t), ARON_THEME_DARK);
+    aron_tester_render(t);
+    aron_tester_render(t);
+    AronColor dark_px = aron_tester_sample_pixel(t, 320, 300);
+    TEST_CHECK(light_px.r != dark_px.r || light_px.g != dark_px.g || light_px.b != dark_px.b);
+    TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_dark.png"));
+
+    aron_tester_set_dpi(t, 144u);
+    aron_tester_render(t);
+    AronColor dark_144 = aron_tester_sample_pixel(t, 480, 420);
+    TEST_CHECK(dark_144.a > 0u);
+
+    aron_tester_destroy(t);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
@@ -1611,6 +1668,7 @@ int main(void) {
     test_chrome_nav_tabs_and_display_widgets();
     test_inputs_and_textbox_utf8_editing();
     test_scroll_virtual_list_combo_modal_toast();
-    printf("All Task 1-9 tests passed.\n");
+    test_gallery_snapshot_light_and_dark();
+    printf("All Task 1-10 tests passed.\n");
     return 0;
 }
