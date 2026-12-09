@@ -79,9 +79,9 @@ Targets:
 
 If you find AronUI useful and want to support its development, you can donate via PayPal:
 
-[![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=cyberzilla%40ymail.com&item_name=Support+AronUI&currency_code=USD)
+[![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://www.paypal.com/paypalme/abudzakiyyah/)
 
-Direct PayPal: `cyberzilla@ymail.com`
+PayPal.Me: https://www.paypal.com/paypalme/abudzakiyyah/
 
 ## License
 
