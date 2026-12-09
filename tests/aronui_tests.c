@@ -2,6 +2,7 @@
 #include "aronui/aron_theme.h"
 #include "aronui/aron_layout.h"
 #include "core/aron_internal.h"
+#include "backend/win32/aron_dwrite_bridge.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -966,12 +967,108 @@ static void test_win32_nchittest_and_system_theme_fallback(void) {
     plat->destroy_window(w);
 }
 
+static void test_dwrite_utf8_metrics_and_warp_backend_png(void) {
+    /* 1. DirectWrite measurement & UTF-8 <-> UTF-16 roundtrip hit-testing */
+    AronDwCtx *dw = aron_dw_create();
+    TEST_CHECK(dw != NULL);
+
+    AronVec2 m_short = aron_dw_measure_text(dw, ARON_FONT_BODY, "Hi", 0.0f, false);
+    AronVec2 m_long = aron_dw_measure_text(dw, ARON_FONT_BODY, "Hello AronUI World!", 0.0f, false);
+    TEST_CHECK(m_short.x > 0.0f && m_short.y > 0.0f);
+    TEST_CHECK(m_long.x > m_short.x);
+
+    const char *para = "AronUI renders crisp DirectWrite typography cleanly across multiple wrapped lines.";
+    AronVec2 m_wide = aron_dw_measure_text(dw, ARON_FONT_BODY, para, 400.0f, true);
+    AronVec2 m_narrow = aron_dw_measure_text(dw, ARON_FONT_BODY, para, 90.0f, true);
+    TEST_CHECK(m_narrow.y > m_wide.y);
+
+    const char *emoji_str = "Halo \xF0\x9F\x9A\x80 Dunia"; /* "Halo 🚀 Dunia" */
+    /* Byte 5..9 is 4-byte rocket emoji; byte 9 is ' ' */
+    AronRect c0 = aron_dw_hit_test_pos(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, 0u);
+    AronRect c5 = aron_dw_hit_test_pos(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, 5u);
+    AronRect c9 = aron_dw_hit_test_pos(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, 9u);
+    TEST_CHECK(c5.x > c0.x && c9.x > c5.x && c9.h > 0.0f);
+
+    size_t ht0 = aron_dw_hit_test_point(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, c0.x, c0.y + c0.h * 0.5f);
+    size_t ht5 = aron_dw_hit_test_point(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, c5.x + 0.1f, c5.y + c5.h * 0.5f);
+    size_t ht9 = aron_dw_hit_test_point(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, c9.x + 0.1f, c9.y + c9.h * 0.5f);
+    TEST_CHECK(ht0 == 0u);
+    TEST_CHECK(ht5 == 5u);
+    TEST_CHECK(ht9 == 9u);
+
+    /* Ensure midpoint hit inside emoji never splits the 4-byte UTF-8 sequence */
+    float mid_emoji_x = (c5.x + c9.x) * 0.5f;
+    size_t ht_mid = aron_dw_hit_test_point(dw, ARON_FONT_BODY, emoji_str, 400.0f, false, mid_emoji_x, c5.y + c5.h * 0.5f);
+    TEST_CHECK(ht_mid == 5u || ht_mid == 9u);
+
+    aron_dw_destroy(dw);
+
+    /* 2. Headless WARP backend: clear, rounded teal rect, text, pixel sample, PNG export, reset_device */
+    const AronBackendOps *bops = aron_backend_win32_ops();
+    TEST_CHECK(bops != NULL);
+
+    AronBackend *bk = bops->create_headless_target(320, 200, 96u);
+    TEST_CHECK(bk != NULL);
+
+    AronArena arena;
+    aron_arena_init(&arena, 2048);
+    AronCmdList cmds;
+    aron_cmdlist_init(&cmds, &arena);
+
+    AronColor bg = aron_rgb(18, 22, 28);
+    AronColor teal = aron_rgba(15, 118, 110, 255);
+    AronCmdRect rcmd = {0};
+    rcmd.bounds = (AronRect){40.0f, 40.0f, 240.0f, 120.0f};
+    rcmd.color = teal;
+    rcmd.radius = 12.0f;
+    rcmd.shadow_size = 10.0f;
+    rcmd.shadow_color = aron_rgba(0, 0, 0, 90);
+    aron_cmd_push_rect(&cmds, &rcmd);
+    aron_cmd_push_text(&cmds, ARON_FONT_TITLE, "AronUI",
+                       (AronRect){56.0f, 52.0f, 200.0f, 40.0f},
+                       aron_rgb(255, 255, 255), ARON_TEXT_ALIGN_LEFT, false);
+
+    TEST_CHECK(bops->begin_frame(bk, bg));
+    TEST_CHECK(bops->submit_cmds(bk, cmds.items, cmds.count));
+    TEST_CHECK(bops->end_frame(bk));
+
+    /* Outside rect should match dark clear color */
+    AronColor px_out = bops->sample_pixel(bk, 10, 10);
+    TEST_CHECK(px_out.r <= 24 && px_out.g <= 28 && px_out.b <= 34);
+
+    /* Inside lower teal body (below text) should match teal fill */
+    AronColor px_in = bops->sample_pixel(bk, 160, 130);
+    TEST_CHECK(abs((int)px_in.r - 15) <= 4 && abs((int)px_in.g - 118) <= 4 && abs((int)px_in.b - 110) <= 4);
+
+    const char *png_path = "task5_warp_test.png";
+    TEST_CHECK(bops->save_png(bk, png_path));
+    FILE *fp = fopen(png_path, "rb");
+    TEST_CHECK(fp != NULL);
+    unsigned char hdr[8] = {0};
+    size_t nread = fread(hdr, 1, 8, fp);
+    fclose(fp);
+    remove(png_path);
+    TEST_CHECK(nread == 8u && hdr[0] == 0x89u && hdr[1] == 'P' && hdr[2] == 'N' && hdr[3] == 'G');
+
+    /* Simulated device reset recovers and renders next frame cleanly */
+    TEST_CHECK(bops->reset_device(bk));
+    TEST_CHECK(bops->begin_frame(bk, bg));
+    TEST_CHECK(bops->submit_cmds(bk, cmds.items, cmds.count));
+    TEST_CHECK(bops->end_frame(bk));
+    AronColor px_after = bops->sample_pixel(bk, 160, 130);
+    TEST_CHECK(abs((int)px_after.g - 118) <= 4);
+
+    aron_arena_destroy(&arena);
+    bops->destroy(bk);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
     test_theme_anim_and_cmdlist();
     test_state_gc_and_flexbox_layout();
     test_win32_nchittest_and_system_theme_fallback();
-    printf("All Task 1-4 tests passed.\n");
+    test_dwrite_utf8_metrics_and_warp_backend_png();
+    printf("All Task 1-5 tests passed.\n");
     return 0;
 }

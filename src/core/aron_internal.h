@@ -101,6 +101,13 @@ typedef struct AronCmdImage {
     float radius;
 } AronCmdImage;
 
+struct AronImage {
+    int width;
+    int height;
+    uint8_t *pbgra;
+    void *gpu_handle;
+};
+
 typedef struct AronCmdBlurReserved {
     AronRect bounds;
     float radius;
@@ -180,6 +187,8 @@ typedef struct AronBackendOps {
     bool (*save_png)(AronBackend *backend, const char *path_utf8);
     AronColor (*sample_pixel)(AronBackend *backend, int px, int py);
 } AronBackendOps;
+
+const AronBackendOps *aron_backend_win32_ops(void);
 
 /* ---- Platform windowing & OS vtable ---- */
 

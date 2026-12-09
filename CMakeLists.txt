@@ -26,6 +26,8 @@ add_library(aronui STATIC
     src/core/aron_state.c
     src/core/aron_layout.c
     src/platform/win32/aron_platform_win32.c
+    src/backend/win32/aron_dwrite_bridge.cpp
+    src/backend/win32/aron_backend_d3d11_d2d.c
 )
 
 target_include_directories(aronui
@@ -39,8 +41,14 @@ if(WIN32)
     target_link_libraries(aronui PUBLIC
         user32
         gdi32
+        d3d11
+        dxgi
+        d2d1
+        dwrite
         dwmapi
+        dcomp
         uxtheme
+        windowscodecs
         comdlg32
         advapi32
         ole32
