@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.25)
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<CONFIG:Debug,RelWithDebInfo>,Embedded,>")
+endif()
+project(AronUI LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+add_library(aronui STATIC
+    src/core/aron_arena.c
+    src/core/aron_hash.c
+)
+
+target_include_directories(aronui
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+if(MSVC)
+    target_compile_options(aronui PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(aronui PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+enable_testing()
+
+add_executable(aronui_tests
+    tests/aronui_tests.c
+)
+
+target_link_libraries(aronui_tests PRIVATE aronui)
+target_include_directories(aronui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+if(MSVC)
+    target_compile_options(aronui_tests PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(aronui_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME aronui_tests COMMAND aronui_tests)
