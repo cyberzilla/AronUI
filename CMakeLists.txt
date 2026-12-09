@@ -25,6 +25,7 @@ add_library(aronui STATIC
     src/core/aron_cmd.c
     src/core/aron_state.c
     src/core/aron_layout.c
+    src/platform/win32/aron_platform_win32.c
 )
 
 target_include_directories(aronui
@@ -33,6 +34,19 @@ target_include_directories(aronui
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+
+if(WIN32)
+    target_link_libraries(aronui PUBLIC
+        user32
+        gdi32
+        dwmapi
+        uxtheme
+        comdlg32
+        advapi32
+        ole32
+        shlwapi
+    )
+endif()
 
 if(MSVC)
     target_compile_options(aronui PRIVATE /W4 /utf-8)

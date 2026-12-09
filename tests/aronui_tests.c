@@ -860,11 +860,118 @@ static void test_state_gc_and_flexbox_layout(void) {
     aron_arena_destroy(&arena);
 }
 
+static void test_win32_nchittest_and_system_theme_fallback(void) {
+    /* Win32 standard HT* values verified by static_assert inside aron_platform_win32.c */
+    enum {
+        TEST_HTCLIENT = 1,
+        TEST_HTCAPTION = 2,
+        TEST_HTMINBUTTON = 8,
+        TEST_HTMAXBUTTON = 9,
+        TEST_HTLEFT = 10,
+        TEST_HTRIGHT = 11,
+        TEST_HTTOP = 12,
+        TEST_HTTOPLEFT = 13,
+        TEST_HTTOPRIGHT = 14,
+        TEST_HTBOTTOM = 15,
+        TEST_HTBOTTOMLEFT = 16,
+        TEST_HTBOTTOMRIGHT = 17,
+        TEST_HTCLOSE = 20
+    };
+
+    AronRect win = {100.0f, 100.0f, 800.0f, 600.0f};
+    /* Caption buttons in screen coordinates (right side of 38px titlebar) */
+    AronRect min_btn = {762.0f, 100.0f, 46.0f, 38.0f};
+    AronRect max_btn = {808.0f, 100.0f, 46.0f, 38.0f};
+    AronRect close_btn = {854.0f, 100.0f, 46.0f, 38.0f};
+
+    /* 1. Resize borders & corners when not maximized */
+    TEST_CHECK(aron_win32_calc_nchittest(win, 101.0f, 101.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTTOPLEFT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 898.0f, 102.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTTOPRIGHT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 500.0f, 102.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTTOP);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 102.0f, 300.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTLEFT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 898.0f, 300.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTRIGHT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 102.0f, 698.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTBOTTOMLEFT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 898.0f, 698.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTBOTTOMRIGHT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 500.0f, 698.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTBOTTOM);
+
+    /* 2. Maximized suppresses outer resize borders (caption/buttons/client remain active) */
+    TEST_CHECK(aron_win32_calc_nchittest(win, 500.0f, 102.0f, 6, true, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCAPTION);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 102.0f, 300.0f, 6, true, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCLIENT);
+
+    /* 3. Caption buttons (including HTMAXBUTTON for Windows 11 Snap Layouts) */
+    TEST_CHECK(aron_win32_calc_nchittest(win, 780.0f, 118.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTMINBUTTON);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 830.0f, 118.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTMAXBUTTON);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 875.0f, 118.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCLOSE);
+    /* Top edge over close button when maximized still triggers HTCLOSE (not HTTOP) */
+    TEST_CHECK(aron_win32_calc_nchittest(win, 875.0f, 101.0f, 6, true, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCLOSE);
+
+    /* 4. Interactive titlebar child controls vs empty caption vs body */
+    TEST_CHECK(aron_win32_calc_nchittest(win, 300.0f, 118.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, true) == TEST_HTCLIENT);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 300.0f, 118.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCAPTION);
+    TEST_CHECK(aron_win32_calc_nchittest(win, 300.0f, 200.0f, 6, false, true, 38.0f,
+                                         min_btn, max_btn, close_btn, false) == TEST_HTCLIENT);
+
+    /* 5. Hidden Win32 window + system theme query + Mica backdrop fallback probe */
+    const AronPlatformOps *plat = aron_platform_win32_ops();
+    TEST_CHECK(plat != NULL);
+    bool sys_dark = plat->query_system_dark();
+    AronColor sys_accent = plat->query_system_accent();
+    TEST_CHECK(sys_accent.a == 255u);
+
+    AronPlatformWindow *w = plat->create_window(&(AronPlatformWindowCfg){
+        .title = "AronUI Hidden Test Window",
+        .width = 640,
+        .height = 480,
+        .min_width = 320,
+        .min_height = 240,
+        .custom_titlebar = true,
+        .hidden = true,
+        .backdrop = ARON_BACKDROP_MICA,
+        .dark = sys_dark
+    });
+    TEST_CHECK(w != NULL);
+    TEST_CHECK(plat->get_native_handle(w) != NULL);
+    TEST_CHECK(plat->get_dpi(w) >= 96u);
+
+    int cw = 0, ch = 0;
+    plat->get_client_size(w, &cw, &ch);
+    TEST_CHECK(cw > 0 && ch > 0);
+
+    AronBackdropMode actual_bd = plat->sync_dwm_chrome(w, true, ARON_BACKDROP_MICA);
+    TEST_CHECK(actual_bd == ARON_BACKDROP_MICA || actual_bd == ARON_BACKDROP_SOLID);
+    TEST_CHECK(plat->sync_dwm_chrome(w, false, ARON_BACKDROP_SOLID) == ARON_BACKDROP_SOLID);
+
+    plat->set_titlebar_rects(w, true, 38.0f, min_btn, max_btn, close_btn);
+    plat->post_invalidate(w);
+    bool should_quit = false;
+    TEST_CHECK(plat->pump_events(w, &should_quit));
+    TEST_CHECK(!should_quit);
+
+    plat->destroy_window(w);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
     test_theme_anim_and_cmdlist();
     test_state_gc_and_flexbox_layout();
-    printf("All Task 1-3 tests passed.\n");
+    test_win32_nchittest_and_system_theme_fallback();
+    printf("All Task 1-4 tests passed.\n");
     return 0;
 }

@@ -281,6 +281,12 @@ typedef struct AronPlatformOps {
     bool (*is_maximized)(AronPlatformWindow *win);
 } AronPlatformOps;
 
+const AronPlatformOps *aron_platform_win32_ops(void);
+int aron_win32_calc_nchittest(AronRect win_screen_rect, float cur_x, float cur_y,
+                              int resize_px, bool maximized, bool custom_titlebar,
+                              float titlebar_h_px, AronRect min_btn, AronRect max_btn,
+                              AronRect close_btn, bool over_client_ctrl);
+
 /* ---- Retained widget state store ---- */
 
 typedef struct AronWidgetState {
