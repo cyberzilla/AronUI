@@ -496,6 +496,9 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
         ev.height = (int)HIWORD(lp);
         ev.dpi = w->dpi;
         aron__emit_event(w, &ev);
+        if (wp != SIZE_MINIMIZED && ev.width > 0 && ev.height > 0) {
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
         return 0;
     }
 

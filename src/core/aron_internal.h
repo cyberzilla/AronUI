@@ -503,6 +503,7 @@ struct AronCtx {
     bool needs_relayout;
     bool needs_paint;
     bool active_animations;
+    bool in_frame;
     AronCursor wanted_cursor;
 
     AronRenderFn render;

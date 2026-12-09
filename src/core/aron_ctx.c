@@ -168,9 +168,10 @@ static void aron__ctx_handle_tab_focus(AronCtx *ui) {
 }
 
 static void aron__ctx_run_frame(AronCtx *ui, bool render_backend) {
-    if (ui == NULL || ui->render == NULL) {
+    if (ui == NULL || ui->render == NULL || ui->in_frame) {
         return;
     }
+    ui->in_frame = true;
 
     ui->frame_index++;
     aron__ctx_update_dt(ui);
@@ -315,6 +316,7 @@ static void aron__ctx_run_frame(AronCtx *ui, bool render_backend) {
     if (ui->plat_ops != NULL && ui->plat_win != NULL && ui->plat_ops->set_timer != NULL) {
         ui->plat_ops->set_timer(ui->plat_win, 16u, ui->active_animations);
     }
+    ui->in_frame = false;
 }
 
 /* ---- Platform Event Callbacks ---- */
@@ -326,6 +328,9 @@ static void aron__plat_on_event(void *ud, const AronPlatformEvent *ev) {
     }
     switch (ev->type) {
     case ARON_PLAT_EVT_RESIZE: {
+        if (ev->width <= 0 || ev->height <= 0) {
+            break;
+        }
         uint32_t d = ev->dpi >= 96u ? ev->dpi : (ui->dpi >= 96u ? ui->dpi : 96u);
         ui->dpi = d;
         ui->dpi_scale = (float)d / 96.0f;
@@ -423,6 +428,12 @@ static void aron__plat_on_event(void *ud, const AronPlatformEvent *ev) {
         ui->needs_paint = true;
         break;
     case ARON_PLAT_EVT_PAINT:
+        if (ui->bk != NULL && !ui->in_frame) {
+            aron__ctx_run_frame(ui, true);
+        } else {
+            ui->needs_paint = true;
+        }
+        break;
     case ARON_PLAT_EVT_INVALIDATE:
     case ARON_PLAT_EVT_TIMER:
         ui->needs_paint = true;
