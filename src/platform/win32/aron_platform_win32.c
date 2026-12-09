@@ -391,6 +391,9 @@ static AronBackdropMode aron__win32_sync_dwm_chrome(AronPlatformWindow *win, boo
         (void)DwmExtendFrameIntoClientArea(win->hwnd, &m);
     }
 
+    if (IsWindowVisible(win->hwnd)) {
+        InvalidateRect(win->hwnd, NULL, FALSE);
+    }
     win->backdrop = effective;
     return effective;
 }
@@ -495,12 +498,6 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
     case WM_NCPAINT:
         if (w->custom_titlebar) {
             return 0;
-        }
-        break;
-
-    case WM_NCACTIVATE:
-        if (w->custom_titlebar) {
-            return TRUE;
         }
         break;
 

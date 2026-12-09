@@ -211,16 +211,21 @@ void aron_theme_apply_backdrop(AronTheme *theme, AronBackdropMode backdrop) {
         return;
     }
     bool acrylic = (backdrop == ARON_BACKDROP_ACRYLIC);
-    uint8_t tb_a = acrylic ? 205u : 225u;
-    uint8_t sb_a = acrylic ? 168u : 196u;
-    uint8_t card_a = acrylic ? (theme->dark ? 205u : 220u) : (theme->dark ? 225u : 238u);
-    uint8_t sub_a = acrylic ? (theme->dark ? 165u : 185u) : (theme->dark ? 190u : 210u);
+    int rb_diff = (int)theme->titlebar.r - (int)theme->titlebar.b;
+    if (rb_diff < 0) rb_diff = -rb_diff;
+    bool neutral_tb = (rb_diff < 24);
+
+    uint8_t tb_a = acrylic ? (neutral_tb ? 104u : 192u) : (neutral_tb ? 168u : 220u);
+    uint8_t sb_a = acrylic ? 76u : 155u;
+    uint8_t card_a = acrylic ? (theme->dark ? 155u : 178u) : (theme->dark ? 215u : 230u);
+    uint8_t sub_a = acrylic ? (theme->dark ? 120u : 142u) : (theme->dark ? 185u : 206u);
+    uint8_t ctrl_a = acrylic ? (theme->dark ? 165u : 190u) : (theme->dark ? 215u : 230u);
 
     theme->titlebar.a = tb_a;
     theme->sidebar_bg.a = sb_a;
     theme->layer_card.a = card_a;
     theme->layer_subtle.a = sub_a;
-    theme->control_bg.a = card_a;
+    theme->control_bg.a = ctrl_a;
     theme->canvas.a = 0u; /* Allow OS Mica/Acrylic material to shine cleanly behind content */
 }
 

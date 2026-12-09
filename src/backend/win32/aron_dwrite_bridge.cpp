@@ -481,8 +481,10 @@ bool aron_dw_draw_icon(AronDwCtx *dw, void *d2d1_dc_void, int icon_id,
     float min_dim = (bounds.w < bounds.h) ? bounds.w : bounds.h;
     float px = min_dim;
     if (icon_id == ARON__ICON_CAP_MIN || icon_id == ARON__ICON_CAP_MAX ||
-        icon_id == ARON__ICON_CAP_REST || (icon_id == ARON_ICON_CLOSE && bounds.w >= 26.0f && bounds.h >= 24.0f)) {
+        icon_id == ARON__ICON_CAP_REST) {
         px = 10.0f;
+    } else if (icon_id == ARON_ICON_CLOSE) {
+        px = (min_dim >= 20.0f) ? 10.0f : (min_dim * 0.68f);
     } else if (icon_id == ARON__ICON_CHEV_DOWN || icon_id == ARON__ICON_CHEV_UP) {
         px = (min_dim >= 12.0f) ? 10.0f : min_dim * 0.7f;
     } else if (px < 8.0f) {
@@ -787,6 +789,11 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
         if (r[i] < 0.0f) r[i] = 0.0f;
     }
     bool uniform = (fabsf(r[0] - r[1]) < 0.01f && fabsf(r[0] - r[2]) < 0.01f && fabsf(r[0] - r[3]) < 0.01f);
+    bool is_circle = uniform &&
+                     fabsf(rc->bounds.w - rc->bounds.h) < 0.25f &&
+                     rc->bounds.w > 1.0f &&
+                     r[0] > 0.5f &&
+                     (r[0] >= sb.w * 0.48f || rc->radius >= rc->bounds.w * 0.48f);
 
     /* Proportional soft ambient elevation shadow */
     if (rc->shadow_size > 0.5f && rc->shadow_color.a > 0u) {
@@ -836,7 +843,24 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
         fill_brush = d2d->solid_brush;
     }
 
-    if (uniform) {
+    if (is_circle) {
+        float cx = rc->bounds.x + rc->bounds.w * 0.5f;
+        float cy = rc->bounds.y + rc->bounds.h * 0.5f;
+        float rad = (rc->bounds.w + rc->bounds.h) * 0.25f;
+        if (fill_brush) {
+            D2D1_ELLIPSE el = D2D1::Ellipse({cx, cy}, rad, rad);
+            dc->FillEllipse(&el, fill_brush);
+        }
+        if (rc->border_width > 0.0f && rc->border_color.a > 0u) {
+            float half = rc->border_width * 0.5f;
+            float bw_px = rc->border_width * s;
+            float inset = (bw_px <= 1.5f) ? (0.5f / s) : half;
+            float er = (rad > inset) ? (rad - inset) : 0.0f;
+            D2D1_ELLIPSE bel = D2D1::Ellipse({cx, cy}, er, er);
+            d2d->solid_brush->SetColor(d2d_color(rc->border_color));
+            dc->DrawEllipse(&bel, d2d->solid_brush, rc->border_width, NULL);
+        }
+    } else if (uniform) {
         D2D1_ROUNDED_RECT rr = {
             {sb.x, sb.y, sb.x + sb.w, sb.y + sb.h},
             r[0], r[0]

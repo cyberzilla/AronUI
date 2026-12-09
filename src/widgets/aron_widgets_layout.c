@@ -231,7 +231,7 @@ static void aron__paint_tab_strip(AronCtx *ui, const AronLayoutNode *node,
     if (p->has_ind && p->ind_w > 6.0f) {
         AronCmdRect rc;
         memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){b.x + p->ind_x + 2.0f, b.y + b.h - 2.5f, p->ind_w - 4.0f, 2.5f};
+        rc.bounds = (AronRect){b.x + p->ind_x + 2.0f, b.y + 0.0f, p->ind_w - 4.0f, 2.5f};
         rc.radius = 1.25f;
         rc.color = p->indicator;
         aron_cmd_push_rect(cmds, &rc);
@@ -1002,10 +1002,18 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
 
     AronLayoutNode *strip = aron_layout_begin_node(ui->active_tree, strip_id, &(AronBoxCfg){
         .id = id,
+        .dir = ARON_DIR_COL,
+        .width = ARON_GROW(1.0f),
+        .height = ARON_FIT(),
+        .gap = 0.0f
+    });
+
+    aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__tabs_row"), &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_GROW(1.0f),
         .height = ARON_FIT(),
         .align = ARON_ALIGN_END,
+        .padding = (AronInsets){0.0f, 0.0f, 2.0f, 0.0f},
         .gap = 4.0f
     });
 
@@ -1063,9 +1071,10 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
         AronColor hov_fill = aron_color_lerp(
             aron_rgba(th->layer_card.r, th->layer_card.g, th->layer_card.b, 0u),
             th->layer_card, ht * 0.6f);
+        AronColor sel_border = th->dark ? aron_rgba(255u, 255u, 255u, 52u) : aron_rgba(0u, 0u, 0u, 56u);
         AronColor tab_border = show_ring
             ? th->border_focus
-            : (is_sel ? th->border_control : (ht > 0.1f ? th->border_card : (AronColor){0}));
+            : (is_sel ? sel_border : (ht > 0.1f ? th->border_control : (AronColor){0}));
         float tab_bw = (show_ring || is_sel || ht > 0.1f) ? 1.0f : 0.0f;
 
         aron_layout_begin_node(ui->active_tree, tid, &(AronBoxCfg){
@@ -1091,7 +1100,14 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
         aron_ctx_set_last_widget(ui, tid, prev, is_ov);
     }
 
-    if (strip != NULL) {
+    aron_layout_end_node(ui->active_tree); /* __tabs_row */
+
+    AronLayoutNode *track = aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__tabs_track"), &(AronBoxCfg){
+        .dir = ARON_DIR_ROW,
+        .width = ARON_GROW(1.0f),
+        .height = ARON_FIXED(3.0f)
+    });
+    if (strip != NULL && track != NULL) {
         float ind_x = target_x;
         float ind_w = target_w;
         if (strip_st != NULL && found_sel_bounds) {
@@ -1115,10 +1131,11 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
             sp->ind_x = ind_x;
             sp->ind_w = ind_w;
             sp->has_ind = found_sel_bounds;
-            strip->paint_fn = aron__paint_tab_strip;
-            strip->paint_data = sp;
+            track->paint_fn = aron__paint_tab_strip;
+            track->paint_data = sp;
         }
     }
+    aron_layout_end_node(ui->active_tree); /* __tabs_track */
 
     aron_layout_end_node(ui->active_tree);
     aron_pop_id(ui);

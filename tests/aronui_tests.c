@@ -1722,6 +1722,22 @@ static void test_gallery_snapshot_light_and_dark(void) {
     TEST_CHECK(nav_rose.r > nav_rose.b);
 
     aron_set_theme_style(gctx, ARON_STYLE_FLUENT);
+    aron_set_backdrop(gctx, ARON_BACKDROP_ACRYLIC);
+    aron_tester_render(t);
+    TEST_CHECK(aron_get_theme(gctx)->canvas.a == 0u && aron_get_theme(gctx)->sidebar_bg.a < 100u);
+    aron_set_backdrop(gctx, ARON_BACKDROP_SOLID);
+
+    st.modal_open = true;
+    st.toast_open = true;
+    aron_set_theme_mode(gctx, ARON_THEME_LIGHT);
+    aron_set_theme_style(gctx, ARON_STYLE_FLUENT);
+    for (int f = 0; f < 10; ++f) {
+        aron_tester_render(t);
+    }
+    TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_overlay.png"));
+    st.modal_open = false;
+    st.toast_open = false;
+
     aron_tester_set_dpi(t, 144u);
     aron_tester_render(t);
     AronColor dark_144 = aron_tester_sample_pixel(t, 480, 420);

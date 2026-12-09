@@ -507,9 +507,9 @@ bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *
 
     float ot = 1.0f;
     if (st != NULL) {
-        if (is_new || st->open_t <= 0.01f) st->open_t = 0.15f;
+        if (is_new || st->open_t <= 0.01f) st->open_t = 0.25f;
         bool ao = false;
-        st->open_t = aron_anim_step(st->open_t, 1.0f, 18.0f, ui->dt_sec, &ao);
+        st->open_t = aron_anim_step(st->open_t, 1.0f, 24.0f, ui->dt_sec, &ao);
         ot = st->open_t;
         if (ao) aron_ctx_mark_animating(ui);
     }
@@ -521,12 +521,11 @@ bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *
     aron_ctx_begin_fullscreen_overlay(ui, id, true, aron__scale_alpha(th->overlay_scrim, ot));
     aron_push_id(ui, (id_str && id_str[0]) ? id_str : "__modal");
 
-    /* Fullscreen centering flex backdrop wrapper */
+    /* Fullscreen centering flex backdrop wrapper (no vertical shift so modal text stays steady) */
     aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__modal_wrap"), &(AronBoxCfg){
         .dir = ARON_DIR_COL,
         .width = ARON_FIXED(lw),
         .height = ARON_FIXED(lh),
-        .padding = (AronInsets){(1.0f - ot) * 18.0f, 0.0f, 0.0f, 0.0f},
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER
     });
@@ -567,7 +566,7 @@ bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *
                               title ? title : "", aron__scale_alpha(th->text_heading, ot),
                               ARON_TEXT_ALIGN_LEFT, false, NULL);
     aron_push_id(ui, "__modal_close");
-    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 28.0f, .height = 28.0f,
+    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 24.0f, .height = 24.0f,
                                             .icon = ARON_ICON_CLOSE})) {
         *open = false;
         if (st != NULL) st->open_t = 0.0f;
@@ -604,9 +603,9 @@ void aron_toast(AronCtx *ui, const char *id_str, const char *msg, AronTone tone,
 
     float ot = 1.0f;
     if (st != NULL) {
-        if (is_new || st->open_t <= 0.01f) st->open_t = 0.10f;
+        if (is_new || st->open_t <= 0.01f) st->open_t = 0.25f;
         bool ao = false;
-        st->open_t = aron_anim_step(st->open_t, 1.0f, 20.0f, ui->dt_sec, &ao);
+        st->open_t = aron_anim_step(st->open_t, 1.0f, 24.0f, ui->dt_sec, &ao);
         ot = st->open_t;
         if (ao) aron_ctx_mark_animating(ui);
     }
@@ -614,7 +613,7 @@ void aron_toast(AronCtx *ui, const char *id_str, const char *msg, AronTone tone,
     float tw = 310.0f;
     float th_est = (st != NULL && st->prev_bounds.h > 0.0f) ? st->prev_bounds.h : 48.0f;
     float ax = aron_get_width(ui) - tw - 16.0f;
-    float ay = aron_get_height(ui) - th_est - 16.0f + (1.0f - ot) * 14.0f;
+    float ay = aron_get_height(ui) - th_est - 16.0f;
     if (ax < 8.0f) ax = 8.0f;
     if (ay < 8.0f) ay = 8.0f;
 
@@ -659,7 +658,7 @@ void aron_toast(AronCtx *ui, const char *id_str, const char *msg, AronTone tone,
                               &(AronBoxCfg){.width = ARON_GROW(1.0f)});
 
     aron_push_id(ui, "__toast_close");
-    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 24.0f, .height = 24.0f,
+    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 22.0f, .height = 22.0f,
                                             .icon = ARON_ICON_CLOSE})) {
         *visible = false;
         if (st != NULL) st->open_t = 0.0f;
