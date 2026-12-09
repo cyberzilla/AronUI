@@ -2,6 +2,7 @@
 #include "aronui/aron_theme.h"
 #include "aronui/aron_layout.h"
 #include "aronui/aronui.h"
+#include "aronui/aron_widgets.h"
 #include "aronui/aron_test.h"
 #include "core/aron_internal.h"
 #include "backend/win32/aron_dwrite_bridge.h"
@@ -1199,6 +1200,123 @@ static void test_ctx_relayout_guard_and_headless_tester(void) {
     aron_tester_destroy(pt);
 }
 
+typedef struct {
+    int nav_idx;
+    int tab_idx;
+    int tb_btn_clicks;
+    bool saw_titlebar_rects;
+    bool saw_titlebar_client_ctrl;
+} TestTask7State;
+
+static void test_task7_ui(AronCtx *ui, void *ud) {
+    TestTask7State *st = (TestTask7State *)ud;
+
+    aron_titlebar_begin(ui, "AronUI Demo", "v1.0");
+    /* Interactive titlebar child control */
+    aron_begin_box(ui, &(AronBoxCfg){
+        .id = "tb_action",
+        .width = ARON_FIXED(64.0f),
+        .height = ARON_FIXED(24.0f),
+        .bg = aron_get_theme(ui)->control_bg,
+        .radius = 4.0f
+    });
+    aron_end_box(ui);
+    AronId tb_act_id = aron_ctx_make_id(ui, "tb_action");
+    AronWidgetState *tb_st = aron_state_get(&ui->state_store, tb_act_id, ui->frame_index, NULL);
+    if (tb_st != NULL) {
+        aron_ctx_register_titlebar_client_rect(ui, tb_st->prev_bounds);
+        if (aron_ctx_clicked(ui, tb_act_id, tb_st->prev_bounds, false)) {
+            st->tb_btn_clicks++;
+        }
+    }
+    aron_titlebar_end(ui);
+
+    if (ui->has_titlebar && ui->titlebar_min_btn.w > 0.0f &&
+        ui->titlebar_max_btn.w > 0.0f && ui->titlebar_close_btn.w > 0.0f) {
+        st->saw_titlebar_rects = true;
+    }
+    if (ui->titlebar_ctrl_count > 0 && ui->titlebar_ctrls[0].w > 0.0f) {
+        st->saw_titlebar_client_ctrl = true;
+    }
+
+    ARON_ROW(ui, &(AronBoxCfg){
+        .id = "t7_body",
+        .width = ARON_GROW(1.0f),
+        .height = ARON_GROW(1.0f)
+    }) {
+        aron_nav_begin(ui, "main_nav", 180.0f);
+        if (aron_nav_item(ui, "Overview", st->nav_idx == 0)) st->nav_idx = 0;
+        if (aron_nav_item(ui, "Settings", st->nav_idx == 1)) st->nav_idx = 1;
+        if (aron_nav_item(ui, "About", st->nav_idx == 2)) st->nav_idx = 2;
+        aron_nav_end(ui);
+
+        ARON_COL(ui, &(AronBoxCfg){
+            .id = "t7_content",
+            .width = ARON_GROW(1.0f),
+            .height = ARON_GROW(1.0f),
+            .padding = ARON_PAD(16.0f),
+            .gap = 12.0f
+        }) {
+            const char *tab_labels[] = {"General", "Appearance", "Advanced"};
+            (void)aron_tabs(ui, "t7_tabs", tab_labels, 3, &st->tab_idx);
+
+            ARON_CARD(ui, "t7_card", NULL) {
+                aron_label(ui, "Status Overview", ARON_FONT_SUBTITLE, (AronColor){0});
+                aron_badge(ui, "Ready", ARON_TONE_OK);
+                aron_status_banner(ui, "All Windows 11 systems nominal.", ARON_TONE_ACCENT);
+                aron_divider(ui);
+                aron_spacer(ui, 4.0f);
+                aron_progress_bar(ui, 0.72f, false);
+            }
+        }
+    }
+}
+
+static void test_chrome_nav_tabs_and_display_widgets(void) {
+    TestTask7State st;
+    memset(&st, 0, sizeof(st));
+    AronTester *t = aron_tester_create(760, 480, 96u, test_task7_ui, &st);
+    TEST_CHECK(t != NULL);
+
+    aron_tester_render(t);
+    aron_tester_render(t); /* settle prev_bounds for titlebar child rect */
+    TEST_CHECK(st.saw_titlebar_rects);
+    TEST_CHECK(st.saw_titlebar_client_ctrl);
+
+    /* Verify titlebar interactive child reports HTCLIENT via platform hit-test */
+    AronRect tb_act = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "tb_action", &tb_act));
+    bool over_ctrl = false;
+    AronCtx *ctx = aron_tester_ctx(t);
+    for (int i = 0; i < ctx->titlebar_ctrl_count; ++i) {
+        if (aron_rect_contains(ctx->titlebar_ctrls[i],
+                               (AronVec2){tb_act.x + tb_act.w * 0.5f, tb_act.y + tb_act.h * 0.5f})) {
+            over_ctrl = true;
+        }
+    }
+    TEST_CHECK(over_ctrl);
+    TEST_CHECK(aron_win32_calc_nchittest(
+                   (AronRect){0.0f, 0.0f, 760.0f, 480.0f},
+                   tb_act.x + tb_act.w * 0.5f, tb_act.y + tb_act.h * 0.5f,
+                   6, false, true, ctx->titlebar_h,
+                   ctx->titlebar_min_btn, ctx->titlebar_max_btn, ctx->titlebar_close_btn,
+                   over_ctrl) == 1 /* HTCLIENT */);
+
+    /* Click second NavItem ("Settings") */
+    AronRect nav1 = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Settings", &nav1));
+    aron_tester_mouse_click(t, nav1.x + nav1.w * 0.5f, nav1.y + nav1.h * 0.5f);
+    TEST_CHECK(st.nav_idx == 1);
+
+    /* Click third Tab ("Advanced") */
+    AronRect tab2 = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Advanced", &tab2));
+    aron_tester_mouse_click(t, tab2.x + tab2.w * 0.5f, tab2.y + tab2.h * 0.5f);
+    TEST_CHECK(st.tab_idx == 2);
+
+    aron_tester_destroy(t);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
@@ -1207,6 +1325,7 @@ int main(void) {
     test_win32_nchittest_and_system_theme_fallback();
     test_dwrite_utf8_metrics_and_warp_backend_png();
     test_ctx_relayout_guard_and_headless_tester();
-    printf("All Task 1-6 tests passed.\n");
+    test_chrome_nav_tabs_and_display_widgets();
+    printf("All Task 1-7 tests passed.\n");
     return 0;
 }

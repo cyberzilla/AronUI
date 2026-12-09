@@ -13,7 +13,10 @@
 extern "C" {
 #endif
 
+#ifndef ARONUI_ARON_CTX_TYPEDEF
+#define ARONUI_ARON_CTX_TYPEDEF
 typedef struct AronCtx AronCtx;
+#endif
 typedef struct AronWindow AronWindow;
 
 typedef void (*AronRenderFn)(AronCtx *ui, void *user_data);
@@ -88,5 +91,7 @@ bool aron_dialog_save_file(AronCtx *ui, const char *filter_desc,
 #ifdef __cplusplus
 }
 #endif
+
+#include "aronui/aron_widgets.h"
 
 #endif /* ARONUI_ARONUI_H */

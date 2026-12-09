@@ -625,6 +625,9 @@ void aron_ctx_set_last_widget(AronCtx *ui, AronId id, AronRect prev_bounds, bool
         ui->last_widget_id = id;
         ui->last_widget_prev_bounds = prev_bounds;
         ui->last_widget_is_overlay = is_overlay;
+        if (ui->in_titlebar && !is_overlay && prev_bounds.w > 0.0f && prev_bounds.h > 0.0f) {
+            aron_ctx_register_titlebar_client_rect(ui, prev_bounds);
+        }
     }
 }
 

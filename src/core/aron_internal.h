@@ -509,6 +509,7 @@ struct AronCtx {
     void *user_data;
 
     bool has_titlebar;
+    bool in_titlebar;
     float titlebar_h;
     AronRect titlebar_min_btn;
     AronRect titlebar_max_btn;
