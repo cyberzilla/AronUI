@@ -2,6 +2,16 @@
 
 Lightweight, standalone, modern C11 desktop UI framework for Windows (Win10/Win11) with a clean architecture and strict Core / Platform / Backend boundaries for future OS and GPU shader ports.
 
+## Screenshots
+
+| Overview (Light) | Overview (Dark) |
+| :---: | :---: |
+| ![AronUI Light Overview](docs/screenshots/gallery_light.png) | ![AronUI Dark Overview](docs/screenshots/gallery_dark.png) |
+
+| Controls & Text Inputs | Modals & Toasts |
+| :---: | :---: |
+| ![AronUI Inputs](docs/screenshots/gallery_inputs.png) | ![AronUI Modals and Toasts](docs/screenshots/gallery_overlay.png) |
+
 ## Highlights
 
 - **Single Static Binary (`/MT`)**: Zero external non-OS DLL dependencies (`user32`, `gdi32`, `d3d11`, `dxgi`, `d2d1`, `dwrite`, `dwmapi`, `dcomp`, `uxtheme`, `windowscodecs`, `comdlg32` only).
