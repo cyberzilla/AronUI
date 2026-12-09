@@ -74,3 +74,7 @@ Targets:
 - `aronui` — static library (`aronui.lib`)
 - `aronui_gallery` — standalone showcase gallery (`aronui_gallery.exe`, `~276 KB`)
 - `aronui_tests` — CTest headless/WARP test suite (`include/aronui/aron_test.h` / `AronTester`)
+
+## License
+
+Licensed under the [MIT License](LICENSE).
