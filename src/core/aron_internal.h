@@ -4,6 +4,7 @@
 #include "aronui/aron_types.h"
 #include "aronui/aron_theme.h"
 #include "aronui/aron_layout.h"
+#include "aronui/aronui.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -343,7 +344,10 @@ void aron_state_gc(AronStateStore *store, uint64_t current_frame, uint64_t max_a
 
 /* ---- Two-pass flexbox layout engine ---- */
 
-typedef struct AronLayoutNode {
+typedef struct AronLayoutNode AronLayoutNode;
+typedef void (*AronPaintHookFn)(AronCtx *ui, AronLayoutNode *node, AronCmdList *cmds, void *user_data);
+
+struct AronLayoutNode {
     AronId id;
     AronBoxCfg cfg;
     const char *id_str;
@@ -372,13 +376,20 @@ typedef struct AronLayoutNode {
     bool scratch_frozen;
     int scratch_clamp_dir;
 
+    bool has_custom_rect;
+    AronCmdRect custom_rect;
+    AronImage *image;
+    float image_radius;
+    AronPaintHookFn paint_fn;
+    void *paint_data;
+
     struct AronLayoutNode *parent;
     struct AronLayoutNode *first_child;
     struct AronLayoutNode *last_child;
     struct AronLayoutNode *next_sibling;
     struct AronLayoutNode *next_all;
     size_t child_count;
-} AronLayoutNode;
+};
 
 typedef struct AronLayoutTree {
     AronArena *arena;
@@ -405,6 +416,154 @@ void aron_layout_solve_at(AronLayoutTree *tree, float root_x, float root_y,
 AronLayoutNode *aron_layout_find_node(const AronLayoutTree *tree, AronId id);
 AronLayoutNode *aron_layout_find_node_by_str(const AronLayoutTree *tree, const char *id_str);
 bool aron_layout_get_rect(const AronLayoutTree *tree, AronId id, AronRect *out_rect);
+
+/* ---- Core context, input routing, overlays & frame loop ---- */
+
+enum {
+    ARON_MAX_ID_STACK = 32,
+    ARON_MAX_CLIP_STACK = 32,
+    ARON_MAX_OVERLAYS = 16,
+    ARON_MAX_FOCUS_RING = 256,
+    ARON_MAX_TITLEBAR_CTRLS = 32,
+    ARON_KEY_SLOTS = 32
+};
+
+typedef struct AronOverlayLayer {
+    AronId id;
+    AronLayoutTree tree;
+    float anchor_x;
+    float anchor_y;
+    bool fullscreen;
+    bool blocking;
+    AronColor scrim;
+} AronOverlayLayer;
+
+struct AronCtx {
+    const AronPlatformOps *plat_ops;
+    AronPlatformWindow *plat_win;
+    const AronBackendOps *bk_ops;
+    AronBackend *bk;
+
+    AronArena frame_arena;
+    AronStateStore state_store;
+    AronLayoutTree layout_tree;
+    AronLayoutTree *active_tree;
+
+    AronOverlayLayer overlays[ARON_MAX_OVERLAYS];
+    int overlay_count;
+    int active_overlay_idx;
+
+    AronRect prev_overlays[ARON_MAX_OVERLAYS];
+    bool prev_overlay_blocking[ARON_MAX_OVERLAYS];
+    int prev_overlay_count;
+    bool prev_any_blocking_overlay;
+
+    AronRect clip_stack[ARON_MAX_CLIP_STACK];
+    int clip_depth;
+
+    AronId id_stack[ARON_MAX_ID_STACK];
+    uint32_t seq_stack[ARON_MAX_ID_STACK];
+    int id_depth;
+
+    AronId focus_ring[ARON_MAX_FOCUS_RING];
+    int focus_ring_count;
+    AronId focused_id;
+    AronId active_drag_id;
+    AronId hovered_id;
+
+    AronThemeMode theme_mode;
+    AronTheme theme;
+    bool system_dark;
+    AronColor system_accent;
+    AronBackdropMode backdrop;
+
+    int logical_w;
+    int logical_h;
+    uint32_t dpi;
+    float dpi_scale;
+
+    AronVec2 mouse_pos;
+    bool mouse_down[3];
+    bool mouse_pressed[3];
+    bool mouse_released[3];
+    bool mouse_dblclick;
+    float wheel_x;
+    float wheel_y;
+    bool key_pressed[ARON_KEY_SLOTS];
+    bool key_down[ARON_KEY_SLOTS];
+    bool key_repeat;
+    uint32_t key_mods;
+    char text_input[128];
+    size_t text_input_len;
+    bool input_active;
+
+    uint64_t frame_index;
+    uint64_t last_frame_ms;
+    float dt_sec;
+    bool needs_relayout;
+    bool needs_paint;
+    bool active_animations;
+    AronCursor wanted_cursor;
+
+    AronRenderFn render;
+    void *user_data;
+
+    bool has_titlebar;
+    float titlebar_h;
+    AronRect titlebar_min_btn;
+    AronRect titlebar_max_btn;
+    AronRect titlebar_close_btn;
+    AronRect titlebar_ctrls[ARON_MAX_TITLEBAR_CTRLS];
+    int titlebar_ctrl_count;
+
+    AronId last_widget_id;
+    AronRect last_widget_prev_bounds;
+    bool last_widget_is_overlay;
+
+    char headless_clipboard[4096];
+};
+
+struct AronWindow {
+    AronCtx *ctx;
+    bool owns_plat;
+};
+
+AronId aron_ctx_make_id(AronCtx *ui, const char *label);
+bool aron_ctx_in_clip(const AronCtx *ui, AronVec2 pt);
+bool aron_ctx_is_occluded(const AronCtx *ui, AronVec2 pt, bool is_overlay);
+bool aron_ctx_hovered(const AronCtx *ui, AronId id, AronRect prev_bounds, bool is_overlay);
+bool aron_ctx_clicked(const AronCtx *ui, AronId id, AronRect prev_bounds, bool is_overlay);
+void aron_ctx_register_focusable(AronCtx *ui, AronId id);
+void aron_ctx_set_focus(AronCtx *ui, AronId id);
+bool aron_ctx_has_focus(const AronCtx *ui, AronId id);
+void aron_ctx_push_clip_bounds(AronCtx *ui, AronRect r);
+void aron_ctx_pop_clip_bounds(AronCtx *ui);
+bool aron_ctx_in_overlay(const AronCtx *ui);
+void aron_ctx_begin_overlay(AronCtx *ui, AronId id, float anchor_x, float anchor_y,
+                            bool blocking, AronColor scrim);
+void aron_ctx_begin_fullscreen_overlay(AronCtx *ui, AronId id, bool blocking, AronColor scrim);
+void aron_ctx_end_overlay(AronCtx *ui);
+void aron_ctx_request_relayout(AronCtx *ui);
+void aron_ctx_mark_animating(AronCtx *ui);
+void aron_ctx_set_cursor(AronCtx *ui, AronCursor cursor);
+void aron_ctx_set_last_widget(AronCtx *ui, AronId id, AronRect prev_bounds, bool is_overlay);
+
+AronVec2 aron_ctx_measure_text(AronCtx *ui, AronFontRole role, const char *utf8, float max_w, bool wrap);
+size_t aron_ctx_hit_test_text_point(AronCtx *ui, AronFontRole role, const char *utf8,
+                                    float max_w, bool wrap, float px, float py);
+AronRect aron_ctx_hit_test_text_pos(AronCtx *ui, AronFontRole role, const char *utf8,
+                                    float max_w, bool wrap, size_t utf8_byte_pos);
+
+void aron_ctx_register_titlebar(AronCtx *ui, float h, AronRect min_b, AronRect max_b, AronRect close_b);
+void aron_ctx_register_titlebar_client_rect(AronCtx *ui, AronRect r);
+void aron_ctx_minimize(AronCtx *ui);
+void aron_ctx_toggle_maximize(AronCtx *ui);
+void aron_ctx_close(AronCtx *ui);
+bool aron_ctx_is_maximized(const AronCtx *ui);
+
+AronImage *aron_ctx_load_image_file(AronCtx *ui, const char *path_utf8, int *w, int *h);
+AronImage *aron_ctx_load_image_mem(AronCtx *ui, const void *bytes, size_t len, int *w, int *h);
+void aron_ctx_destroy_image(AronCtx *ui, AronImage *img);
 
 #ifdef __cplusplus
 }

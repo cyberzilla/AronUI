@@ -1,6 +1,8 @@
 #include "aronui/aron_types.h"
 #include "aronui/aron_theme.h"
 #include "aronui/aron_layout.h"
+#include "aronui/aronui.h"
+#include "aronui/aron_test.h"
 #include "core/aron_internal.h"
 #include "backend/win32/aron_dwrite_bridge.h"
 
@@ -1062,6 +1064,141 @@ static void test_dwrite_utf8_metrics_and_warp_backend_png(void) {
     bops->destroy(bk);
 }
 
+typedef struct {
+    int render_calls;
+    bool pathological_toggle;
+    bool show_overlay;
+    int base_clicks;
+    int overlay_clicks;
+    bool saw_15x_dpi;
+} TestTask6State;
+
+static void test_task6_box_ui(AronCtx *ui, void *ud) {
+    TestTask6State *st = (TestTask6State *)ud;
+    st->render_calls++;
+    if (aron_get_dpi_scale(ui) > 1.49f) {
+        st->saw_15x_dpi = true;
+    }
+
+    const AronTheme *th = aron_get_theme(ui);
+    ARON_COL(ui, &(AronBoxCfg){
+        .id = "t6_root",
+        .width = ARON_GROW(1.0f),
+        .height = ARON_GROW(1.0f),
+        .padding = ARON_PAD(16.0f),
+        .gap = 12.0f
+    }) {
+        aron_begin_box(ui, &(AronBoxCfg){
+            .id = "hero_box",
+            .width = ARON_FIXED(200.0f),
+            .height = ARON_FIXED(80.0f),
+            .bg = th->accent,
+            .radius = th->radius_lg
+        });
+        aron_end_box(ui);
+
+        /* Base interactive region */
+        aron_begin_box(ui, &(AronBoxCfg){
+            .id = "base_target",
+            .width = ARON_FIXED(180.0f),
+            .height = ARON_FIXED(50.0f),
+            .bg = th->control_bg,
+            .radius = th->radius_md
+        });
+        aron_end_box(ui);
+
+        AronId base_id = aron_hash_cstr(0u, "base_target");
+        AronWidgetState *bs = aron_state_get(&ui->state_store, base_id, ui->frame_index, NULL);
+        if (bs != NULL && aron_ctx_clicked(ui, base_id, bs->prev_bounds, false)) {
+            st->base_clicks++;
+        }
+    }
+
+    if (st->show_overlay) {
+        aron_ctx_begin_overlay(ui, aron_hash_cstr(0u, "t6_overlay"), 16.0f, 16.0f, true, th->overlay_scrim);
+        aron_begin_box(ui, &(AronBoxCfg){
+            .id = "ov_panel",
+            .width = ARON_FIXED(240.0f),
+            .height = ARON_FIXED(160.0f),
+            .bg = th->popup,
+            .radius = th->radius_lg
+        });
+        aron_end_box(ui);
+        AronId ov_id = aron_hash_cstr(0u, "ov_panel");
+        AronWidgetState *os = aron_state_get(&ui->state_store, ov_id, ui->frame_index, NULL);
+        if (os != NULL && aron_ctx_clicked(ui, ov_id, os->prev_bounds, true)) {
+            st->overlay_clicks++;
+        }
+        aron_ctx_end_overlay(ui);
+    }
+}
+
+static void test_task6_pathological_ui(AronCtx *ui, void *ud) {
+    TestTask6State *st = (TestTask6State *)ud;
+    st->render_calls++;
+    st->pathological_toggle = !st->pathological_toggle;
+    aron_invalidate(ui);
+    aron_begin_box(ui, &(AronBoxCfg){
+        .id = "osc_box",
+        .width = ARON_FIXED(st->pathological_toggle ? 120.0f : 180.0f),
+        .height = ARON_FIXED(40.0f),
+        .bg = aron_rgb(40, 120, 200)
+    });
+    aron_end_box(ui);
+}
+
+static void test_ctx_relayout_guard_and_headless_tester(void) {
+    /* 1. Headless AronTester + logical rect + DPI scaling + pixel sample */
+    TestTask6State st;
+    memset(&st, 0, sizeof(st));
+    AronTester *t = aron_tester_create(400, 300, 96u, test_task6_box_ui, &st);
+    TEST_CHECK(t != NULL);
+    aron_tester_render(t);
+
+    AronRect hero = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "hero_box", &hero));
+    TEST_CHECK(test_near_f(hero.x, 16.0f, 0.1f) && test_near_f(hero.y, 16.0f, 0.1f));
+    TEST_CHECK(test_near_f(hero.w, 200.0f, 0.1f) && test_near_f(hero.h, 80.0f, 0.1f));
+
+    /* Sample hero center pixel at 96 DPI */
+    AronColor p96 = aron_tester_sample_pixel(t, 116, 56);
+    TEST_CHECK(p96.a == 255u && p96.b > 80u);
+
+    /* Change DPI to 144 (1.5x): logical coordinates remain identical while physical pixel scales 1.5x */
+    aron_tester_set_dpi(t, 144u);
+    aron_tester_render(t);
+    TEST_CHECK(st.saw_15x_dpi);
+    AronRect hero_144 = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "hero_box", &hero_144));
+    TEST_CHECK(test_near_f(hero_144.x, 16.0f, 0.1f) && test_near_f(hero_144.w, 200.0f, 0.1f));
+    /* At 1.5x DPI, logical (20, 20) -> physical (30, 30) inside hero_box (24..324, 24..144) */
+    AronColor p144 = aron_tester_sample_pixel(t, 30, 30);
+    TEST_CHECK(abs((int)p144.r - (int)p96.r) <= 4 && abs((int)p144.g - (int)p96.g) <= 4);
+
+    /* 2. Base click works when un-occluded, then overlay blocks base and receives click */
+    aron_tester_set_dpi(t, 96u);
+    aron_tester_render(t);
+    aron_tester_mouse_click(t, 80.0f, 125.0f);
+    TEST_CHECK(st.base_clicks == 1);
+
+    st.show_overlay = true;
+    aron_tester_render(t); /* settle overlay bounds into prev_bounds & prev_overlay_rects */
+    aron_tester_mouse_click(t, 80.0f, 125.0f);
+    TEST_CHECK(st.overlay_clicks == 1);
+    TEST_CHECK(st.base_clicks == 1);
+
+    aron_tester_destroy(t);
+
+    /* 3. Relayout convergence guard: pathological UI runs <= 2 render passes per frame */
+    TestTask6State pst;
+    memset(&pst, 0, sizeof(pst));
+    AronTester *pt = aron_tester_create(320, 200, 96u, test_task6_pathological_ui, &pst);
+    TEST_CHECK(pt != NULL);
+    aron_tester_render(pt);
+    TEST_CHECK(pst.render_calls >= 1 && pst.render_calls <= 2);
+    aron_tester_destroy(pt);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
@@ -1069,6 +1206,7 @@ int main(void) {
     test_state_gc_and_flexbox_layout();
     test_win32_nchittest_and_system_theme_fallback();
     test_dwrite_utf8_metrics_and_warp_backend_png();
-    printf("All Task 1-5 tests passed.\n");
+    test_ctx_relayout_guard_and_headless_tester();
+    printf("All Task 1-6 tests passed.\n");
     return 0;
 }
