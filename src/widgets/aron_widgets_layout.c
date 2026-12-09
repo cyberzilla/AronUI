@@ -643,7 +643,7 @@ bool aron_nav_item(AronCtx *ui, const char *label, bool selected) {
     bool pressed = hovered && ui->mouse_down[0];
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
-    if (focused && (ui->key_pressed[ARON_KEY_ENTER] || ui->key_pressed[ARON_KEY_SPACE])) {
+    if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_ENTER] || ui->key_pressed[ARON_KEY_SPACE])) {
         clicked = true;
     }
     if (hovered) {
@@ -758,7 +758,7 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
         bool hovered = (st != NULL) && aron_ctx_hovered(ui, tid, prev, is_ov);
         bool clicked = (st != NULL) && aron_ctx_clicked(ui, tid, prev, is_ov);
         bool focused = aron_ctx_has_focus(ui, tid);
-        if (focused && (ui->key_pressed[ARON_KEY_ENTER] || ui->key_pressed[ARON_KEY_SPACE])) {
+        if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_ENTER] || ui->key_pressed[ARON_KEY_SPACE])) {
             clicked = true;
         }
         if (hovered) {

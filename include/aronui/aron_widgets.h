@@ -69,6 +69,41 @@ AronImage *aron_image_load_mem(AronCtx *ui, const void *bytes, size_t len);
 void aron_image_destroy(AronCtx *ui, AronImage *img);
 void aron_image(AronCtx *ui, AronImage *img, float w, float h, float radius);
 
+/* ---- Interactive Input Controls ---- */
+
+typedef enum {
+    ARON_BTN_SECONDARY = 0,
+    ARON_BTN_PRIMARY,
+    ARON_BTN_SUBTLE,
+    ARON_BTN_DANGER_OUTLINE
+} AronBtnKind;
+
+typedef struct {
+    AronBtnKind kind;
+    float width;
+    float height;
+    bool disabled;
+} AronBtnCfg;
+
+bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg);
+bool aron_checkbox(AronCtx *ui, const char *label, bool *checked);
+bool aron_toggle_switch(AronCtx *ui, const char *label, bool *on);
+bool aron_radio_button(AronCtx *ui, const char *group_id, const char *label,
+                       int option_val, int *selected_val);
+bool aron_slider(AronCtx *ui, const char *id, float min_v, float max_v, float *val);
+bool aron_number_spin(AronCtx *ui, const char *id, int min_v, int max_v, int step, int *val);
+
+typedef struct {
+    const char *placeholder;
+    float width;
+    float height;
+    bool multiline;
+    bool password;
+    bool readonly;
+} AronTextBoxCfg;
+
+bool aron_textbox(AronCtx *ui, const char *id, char *buf, size_t cap, const AronTextBoxCfg *opt_cfg);
+
 #ifdef __cplusplus
 }
 #endif

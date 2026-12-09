@@ -1317,6 +1317,166 @@ static void test_chrome_nav_tabs_and_display_widgets(void) {
     aron_tester_destroy(t);
 }
 
+static bool test_is_valid_utf8(const char *s, size_t max_len) {
+    if (s == NULL) return false;
+    size_t i = 0u;
+    while (i < max_len && s[i] != '\0') {
+        uint8_t c = (uint8_t)s[i];
+        size_t need = 0u;
+        uint32_t cp = 0u;
+        if (c < 0x80u) {
+            i++;
+            continue;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            need = 1u;
+            cp = c & 0x1Fu;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            need = 2u;
+            cp = c & 0x0Fu;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            need = 3u;
+            cp = c & 0x07u;
+        } else {
+            return false;
+        }
+        if (i + need >= max_len) return false;
+        for (size_t k = 1u; k <= need; ++k) {
+            uint8_t cc = (uint8_t)s[i + k];
+            if ((cc & 0xC0u) != 0x80u) return false;
+            cp = (cp << 6) | (cc & 0x3Fu);
+        }
+        if ((need == 1u && cp < 0x80u) || (need == 2u && (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu))) ||
+            (need == 3u && (cp < 0x10000u || cp > 0x10FFFFu))) {
+            return false;
+        }
+        i += need + 1u;
+    }
+    return (i < max_len && s[i] == '\0');
+}
+
+typedef struct {
+    int btn_clicks;
+    int disabled_clicks;
+    bool cb_val;
+    bool tog_val;
+    int radio_val;
+    float slider_val;
+    int spin_val;
+    char text_buf[64];
+    char small_buf[9];
+    bool text_changed;
+} TestTask8State;
+
+static void test_task8_ui(AronCtx *ui, void *ud) {
+    TestTask8State *st = (TestTask8State *)ud;
+    ARON_COL(ui, &(AronBoxCfg){
+        .id = "t8_root",
+        .width = ARON_GROW(1.0f),
+        .height = ARON_GROW(1.0f),
+        .padding = ARON_PAD(16.0f),
+        .gap = 8.0f
+    }) {
+        if (aron_button(ui, "Apply Changes", &(AronBtnCfg){.kind = ARON_BTN_PRIMARY})) {
+            st->btn_clicks++;
+        }
+        if (aron_button(ui, "Locked Action", &(AronBtnCfg){.kind = ARON_BTN_SECONDARY, .disabled = true})) {
+            st->disabled_clicks++;
+        }
+        (void)aron_checkbox(ui, "Enable Sync", &st->cb_val);
+        (void)aron_toggle_switch(ui, "Auto Theme", &st->tog_val);
+        ARON_ROW(ui, &(AronBoxCfg){.gap = 12.0f}) {
+            (void)aron_radio_button(ui, "perf_mode", "Eco", 0, &st->radio_val);
+            (void)aron_radio_button(ui, "perf_mode", "Turbo", 1, &st->radio_val);
+        }
+        (void)aron_slider(ui, "opacity_slider", 0.0f, 100.0f, &st->slider_val);
+        (void)aron_number_spin(ui, "worker_spin", 0, 10, 2, &st->spin_val);
+        if (aron_textbox(ui, "main_input", st->text_buf, sizeof(st->text_buf),
+                         &(AronTextBoxCfg){.placeholder = "Type UTF-8...", .width = 320.0f})) {
+            st->text_changed = true;
+        }
+        (void)aron_textbox(ui, "small_input", st->small_buf, sizeof(st->small_buf),
+                         &(AronTextBoxCfg){.width = 200.0f});
+    }
+}
+
+static void test_inputs_and_textbox_utf8_editing(void) {
+    TestTask8State st;
+    memset(&st, 0, sizeof(st));
+    st.slider_val = 25.0f;
+    st.spin_val = 4;
+
+    AronTester *t = aron_tester_create(720, 560, 96u, test_task8_ui, &st);
+    TEST_CHECK(t != NULL);
+    aron_tester_render(t);
+
+    /* Button click & disabled ignore */
+    AronRect rb = {0}, rd = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Apply Changes", &rb));
+    TEST_CHECK(aron_tester_get_rect(t, "Locked Action", &rd));
+    aron_tester_mouse_click(t, rb.x + rb.w * 0.5f, rb.y + rb.h * 0.5f);
+    aron_tester_mouse_click(t, rd.x + rd.w * 0.5f, rd.y + rd.h * 0.5f);
+    TEST_CHECK(st.btn_clicks == 1);
+    TEST_CHECK(st.disabled_clicks == 0);
+
+    /* CheckBox, ToggleSwitch, RadioButton */
+    AronRect rcb = {0}, rtog = {0}, rrad = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Enable Sync", &rcb));
+    TEST_CHECK(aron_tester_get_rect(t, "Auto Theme", &rtog));
+    TEST_CHECK(aron_tester_get_rect(t, "Turbo", &rrad));
+    aron_tester_mouse_click(t, rcb.x + rcb.w * 0.5f, rcb.y + rcb.h * 0.5f);
+    aron_tester_mouse_click(t, rtog.x + rtog.w * 0.5f, rtog.y + rtog.h * 0.5f);
+    aron_tester_mouse_click(t, rrad.x + rrad.w * 0.5f, rrad.y + rrad.h * 0.5f);
+    TEST_CHECK(st.cb_val == true);
+    TEST_CHECK(st.tog_val == true);
+    TEST_CHECK(st.radio_val == 1);
+
+    /* Slider drag clamped [0, 100] */
+    AronRect rsl = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "opacity_slider", &rsl));
+    aron_tester_mouse_down(t, rsl.x + rsl.w * 0.8f, rsl.y + rsl.h * 0.5f);
+    aron_tester_mouse_move(t, rsl.x + rsl.w + 40.0f, rsl.y + rsl.h * 0.5f);
+    aron_tester_mouse_up(t, rsl.x + rsl.w + 40.0f, rsl.y + rsl.h * 0.5f);
+    TEST_CHECK(st.slider_val >= 99.9f && st.slider_val <= 100.0f);
+
+    /* NumberSpin click up (+) then down (-) */
+    AronRect rsp = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "worker_spin", &rsp));
+    aron_tester_mouse_click(t, rsp.x + rsp.w - 12.0f, rsp.y + rsp.h * 0.5f);
+    TEST_CHECK(st.spin_val == 6);
+    aron_tester_mouse_click(t, rsp.x + 12.0f, rsp.y + rsp.h * 0.5f);
+    TEST_CHECK(st.spin_val == 4);
+
+    /* TextBox UTF-8 editing: focus, type "Kunci 🚀!", Left, Backspace deletes whole 4-byte 🚀 */
+    AronRect rtb = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "main_input", &rtb));
+    aron_tester_mouse_click(t, rtb.x + 12.0f, rtb.y + rtb.h * 0.5f);
+    aron_tester_text(t, "Kunci \xF0\x9F\x9A\x80!");
+    TEST_CHECK(strcmp(st.text_buf, "Kunci \xF0\x9F\x9A\x80!") == 0);
+
+    aron_tester_key(t, ARON_KEY_LEFT, 0u, true);
+    aron_tester_key(t, ARON_KEY_LEFT, 0u, false);
+    aron_tester_key(t, ARON_KEY_BACKSPACE, 0u, true);
+    aron_tester_key(t, ARON_KEY_BACKSPACE, 0u, false);
+    TEST_CHECK(strcmp(st.text_buf, "Kunci !") == 0);
+    TEST_CHECK(test_is_valid_utf8(st.text_buf, sizeof(st.text_buf)));
+
+    /* Ctrl+A selects all, typing replaces cleanly */
+    aron_tester_key(t, ARON_KEY_A, ARON_MOD_CTRL, true);
+    aron_tester_key(t, ARON_KEY_A, 0u, false);
+    aron_tester_text(t, "Baru");
+    TEST_CHECK(strcmp(st.text_buf, "Baru") == 0);
+
+    /* Small buffer UTF-8 boundary cap check (9 bytes = max 8 bytes + NUL; "abcdef" + 🚀 won't split codepoint) */
+    AronRect rsm = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "small_input", &rsm));
+    aron_tester_mouse_click(t, rsm.x + 12.0f, rsm.y + rsm.h * 0.5f);
+    aron_tester_text(t, "abcdef\xF0\x9F\x9A\x80");
+    TEST_CHECK(test_is_valid_utf8(st.small_buf, sizeof(st.small_buf)));
+    TEST_CHECK(strcmp(st.small_buf, "abcdef") == 0);
+
+    aron_tester_destroy(t);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
@@ -1326,6 +1486,7 @@ int main(void) {
     test_dwrite_utf8_metrics_and_warp_backend_png();
     test_ctx_relayout_guard_and_headless_tester();
     test_chrome_nav_tabs_and_display_widgets();
-    printf("All Task 1-7 tests passed.\n");
+    test_inputs_and_textbox_utf8_editing();
+    printf("All Task 1-8 tests passed.\n");
     return 0;
 }
