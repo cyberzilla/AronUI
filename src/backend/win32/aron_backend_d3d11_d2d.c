@@ -149,7 +149,7 @@ static bool aron__bk_bind_swapchain_surface(AronBackend *b) {
     HRESULT hr = IDXGISwapChain1_GetBuffer(b->swap_chain, 0, &IID_IDXGISurface, (void **)&surf);
     if (FAILED(hr) || !surf) return false;
 
-    bool premul = (b->effective_backdrop != ARON_BACKDROP_SOLID);
+    bool premul = (b->dcomp != NULL) || (b->effective_backdrop != ARON_BACKDROP_SOLID);
     bool cleartype = !premul;
     bool ok = aron_d2d_set_target_surface(b->d2d, surf, b->dpi, premul, cleartype);
     IDXGISurface_Release(surf);
@@ -183,18 +183,16 @@ static bool aron__bk_create_window_swapchain(AronBackend *b) {
     sc.Scaling = DXGI_SCALING_STRETCH;
 
     b->effective_backdrop = ARON_BACKDROP_SOLID;
-    if (b->requested_backdrop != ARON_BACKDROP_SOLID) {
-        sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        hr = IDXGIFactory2_CreateSwapChainForComposition(
-            factory2, (IUnknown *)b->d3d_dev, &sc, NULL, &b->swap_chain);
-        if (SUCCEEDED(hr) && b->swap_chain) {
-            b->dcomp = aron_dcomp_bind(b->dxgi_dev, b->hwnd, b->swap_chain);
-            if (b->dcomp) {
-                b->effective_backdrop = b->requested_backdrop;
-            } else {
-                IDXGISwapChain1_Release(b->swap_chain);
-                b->swap_chain = NULL;
-            }
+    sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    hr = IDXGIFactory2_CreateSwapChainForComposition(
+        factory2, (IUnknown *)b->d3d_dev, &sc, NULL, &b->swap_chain);
+    if (SUCCEEDED(hr) && b->swap_chain) {
+        b->dcomp = aron_dcomp_bind(b->dxgi_dev, b->hwnd, b->swap_chain);
+        if (b->dcomp) {
+            b->effective_backdrop = b->requested_backdrop;
+        } else {
+            IDXGISwapChain1_Release(b->swap_chain);
+            b->swap_chain = NULL;
         }
     }
 
@@ -409,8 +407,12 @@ static bool aron__bk_set_backdrop(AronBackend *b, AronBackdropMode backdrop) {
         b->effective_backdrop = ARON_BACKDROP_SOLID;
         return true;
     }
-    if (b->requested_backdrop == backdrop) return true;
+    if (b->requested_backdrop == backdrop && b->effective_backdrop == backdrop) return true;
     b->requested_backdrop = backdrop;
+    if (b->dcomp != NULL && b->swap_chain != NULL) {
+        b->effective_backdrop = backdrop;
+        return true;
+    }
     aron__bk_release_target_objects(b);
     return aron__bk_create_window_swapchain(b);
 }

@@ -504,7 +504,7 @@ bool aron_textbox(AronCtx *ui, const char *id_str, char *buf, size_t cap, const 
         .radius = th->btn_radius,
         .bg = cfg.readonly ? th->layer_subtle : th->layer_card,
         .border = focused ? th->border_focus : (hovered ? th->text_secondary : th->border_control),
-        .border_width = focused ? 1.5f : 1.0f,
+        .border_width = 1.0f,
         .clip = true
     });
     if (node != NULL) {

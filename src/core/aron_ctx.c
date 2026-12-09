@@ -44,6 +44,7 @@ static void aron__ctx_sync_theme(AronCtx *ui) {
             (void)ui->bk_ops->set_backdrop(ui->bk, effective);
         }
     }
+    aron_theme_apply_backdrop(&ui->theme, ui->backdrop);
 }
 
 static void aron__emit_node_cmds(AronCtx *ui, AronLayoutNode *node, AronCmdList *cmds) {
@@ -64,7 +65,7 @@ static void aron__emit_node_cmds(AronCtx *ui, AronLayoutNode *node, AronCmdList 
         rc.border_color = node->cfg.border;
         rc.border_width = node->cfg.border_width;
         if (node->cfg.shadow) {
-            rc.shadow_size = 8.0f;
+            rc.shadow_size = ui->theme.shadow_sm;
             rc.shadow_color = ui->theme.shadow_color;
         }
         aron_cmd_push_rect(cmds, &rc);
@@ -165,6 +166,8 @@ static void aron__ctx_handle_tab_focus(AronCtx *ui) {
         idx = (idx + 1) % ui->focus_ring_count;
         ui->focused_id = ui->focus_ring[idx];
     }
+    ui->focus_visible = true;
+    ui->needs_relayout = true;
     ui->active_animations = true;
 }
 
@@ -375,6 +378,7 @@ static void aron__plat_on_event(void *ud, const AronPlatformEvent *ev) {
             ui->key_mods = ev->mods;
             ui->mouse_down[b] = ev->down;
             if (ev->down) {
+                ui->focus_visible = false;
                 ui->mouse_pressed[b] = true;
             } else {
                 ui->mouse_released[b] = true;
@@ -549,14 +553,21 @@ void aron_ctx_register_focusable(AronCtx *ui, AronId id) {
 }
 
 void aron_ctx_set_focus(AronCtx *ui, AronId id) {
-    if (ui != NULL && ui->focused_id != id) {
-        ui->focused_id = id;
-        ui->needs_relayout = true;
+    if (ui != NULL) {
+        ui->focus_visible = false;
+        if (ui->focused_id != id) {
+            ui->focused_id = id;
+            ui->needs_relayout = true;
+        }
     }
 }
 
 bool aron_ctx_has_focus(const AronCtx *ui, AronId id) {
     return (ui != NULL && id != 0u && ui->focused_id == id);
+}
+
+bool aron_ctx_show_focus_ring(const AronCtx *ui, AronId id) {
+    return (ui != NULL && id != 0u && ui->focused_id == id && ui->focus_visible);
 }
 
 void aron_ctx_push_clip_bounds(AronCtx *ui, AronRect r) {
@@ -803,6 +814,7 @@ static AronCtx *aron__ctx_alloc(const AronAppConfig *cfg, bool headless,
     ui->bk = ui->bk_ops->create_window_target(
         ui->plat_ops->get_native_handle(ui->plat_win),
         cw > 0 ? cw : 1, ch > 0 ? ch : 1, ui->dpi, ui->backdrop);
+    aron_theme_apply_backdrop(&ui->theme, ui->backdrop);
     if (ui->bk == NULL) {
         ui->plat_ops->destroy_window(ui->plat_win);
         aron_state_store_destroy(&ui->state_store);
@@ -948,7 +960,7 @@ void aron_set_theme_style(AronCtx *ui, AronThemeStyle style) {
 }
 
 AronThemeStyle aron_get_theme_style(const AronCtx *ui) {
-    return (ui != NULL) ? ui->theme_style : ARON_STYLE_ACELITE;
+    return (ui != NULL) ? ui->theme_style : ARON_STYLE_FLUENT;
 }
 
 void aron_set_backdrop(AronCtx *ui, AronBackdropMode mode) {

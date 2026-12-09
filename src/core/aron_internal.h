@@ -329,6 +329,8 @@ typedef struct AronWidgetState {
     AronVec2 prev_content;
     bool scroll_drag;
     float drag_offset;
+    float scroll_alpha_t;
+    float scroll_idle_sec;
 } AronWidgetState;
 
 typedef enum {
@@ -481,6 +483,7 @@ struct AronCtx {
     AronId focus_ring[ARON_MAX_FOCUS_RING];
     int focus_ring_count;
     AronId focused_id;
+    bool focus_visible;
     AronId active_drag_id;
     AronId hovered_id;
 
@@ -525,6 +528,7 @@ struct AronCtx {
 
     bool has_titlebar;
     bool in_titlebar;
+    int titlebar_kind;
     float titlebar_h;
     AronRect titlebar_min_btn;
     AronRect titlebar_max_btn;
@@ -552,6 +556,7 @@ bool aron_ctx_clicked(const AronCtx *ui, AronId id, AronRect prev_bounds, bool i
 void aron_ctx_register_focusable(AronCtx *ui, AronId id);
 void aron_ctx_set_focus(AronCtx *ui, AronId id);
 bool aron_ctx_has_focus(const AronCtx *ui, AronId id);
+bool aron_ctx_show_focus_ring(const AronCtx *ui, AronId id);
 void aron_ctx_push_clip_bounds(AronCtx *ui, AronRect r);
 void aron_ctx_pop_clip_bounds(AronCtx *ui);
 bool aron_ctx_in_overlay(const AronCtx *ui);
@@ -580,6 +585,8 @@ bool aron_ctx_is_maximized(const AronCtx *ui);
 AronImage *aron_ctx_load_image_file(AronCtx *ui, const char *path_utf8, int *w, int *h);
 AronImage *aron_ctx_load_image_mem(AronCtx *ui, const void *bytes, size_t len, int *w, int *h);
 void aron_ctx_destroy_image(AronCtx *ui, AronImage *img);
+
+void aron__push_vector_icon(AronCmdList *cmds, int icon_id, AronRect bounds, AronColor color);
 
 #ifdef __cplusplus
 }

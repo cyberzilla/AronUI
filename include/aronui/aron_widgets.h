@@ -30,9 +30,43 @@ typedef enum {
     ARON_TONE_ERR
 } AronTone;
 
+typedef enum {
+    ARON_ICON_NONE = 0,
+    ARON_ICON_HOME,
+    ARON_ICON_SLIDERS,
+    ARON_ICON_LAYERS,
+    ARON_ICON_SUN,
+    ARON_ICON_MOON,
+    ARON_ICON_PALETTE,
+    ARON_ICON_COPY,
+    ARON_ICON_FOLDER,
+    ARON_ICON_SPARKLES,
+    ARON_ICON_INFO,
+    ARON_ICON_CHECK,
+    ARON_ICON_WARN,
+    ARON_ICON_ERROR,
+    ARON_ICON_CLOSE
+} AronIcon;
+
+typedef enum {
+    ARON_TITLEBAR_STANDARD = 0,
+    ARON_TITLEBAR_COMPACT,
+    ARON_TITLEBAR_DIALOG,
+    ARON_TITLEBAR_TOOLBOX
+} AronTitleBarKind;
+
+typedef struct {
+    AronTitleBarKind kind;
+    const char *subtitle;
+    bool hide_icon;
+    bool hide_minimize;
+    bool hide_maximize;
+} AronTitleBarCfg;
+
 /* ---- Chrome & Structural Containers ---- */
 
 void aron_titlebar_begin(AronCtx *ui, const char *title, const char *subtitle);
+void aron_titlebar_begin_cfg(AronCtx *ui, const char *title, const AronTitleBarCfg *opt_cfg);
 void aron_titlebar_end(AronCtx *ui);
 
 void aron_card_begin(AronCtx *ui, const char *id, const AronBoxCfg *opt_cfg);
@@ -49,8 +83,9 @@ void aron_spacer(AronCtx *ui, float px);
 void aron_spacer_flex(AronCtx *ui, float weight);
 void aron_divider(AronCtx *ui);
 
-/* ---- Display & Status ---- */
+/* ---- Display, Icons & Status ---- */
 
+void aron_icon(AronCtx *ui, AronIcon icon, float size, AronColor opt_color);
 void aron_label(AronCtx *ui, const char *text, AronFontRole role, AronColor opt_color);
 void aron_badge(AronCtx *ui, const char *text, AronTone tone);
 void aron_status_banner(AronCtx *ui, const char *text, AronTone tone);
@@ -60,6 +95,7 @@ void aron_progress_bar(AronCtx *ui, float value_0_to_1, bool indeterminate);
 
 void aron_nav_begin(AronCtx *ui, const char *id, float width);
 bool aron_nav_item(AronCtx *ui, const char *label, bool selected);
+bool aron_nav_item_icon(AronCtx *ui, AronIcon icon, const char *label, bool selected);
 void aron_nav_end(AronCtx *ui);
 
 bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int *selected_idx);
@@ -85,6 +121,7 @@ typedef struct {
     float width;
     float height;
     bool disabled;
+    AronIcon icon;
 } AronBtnCfg;
 
 bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg);

@@ -1621,10 +1621,44 @@ static void test_gallery_snapshot_light_and_dark(void) {
     TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_light.png"));
 
     /* Navigate tabs and sidebar pages */
+    AronCtx *gctx = aron_tester_ctx(t);
     AronRect nav_inputs = {0};
     TEST_CHECK(aron_tester_get_rect(t, "Inputs", &nav_inputs));
     aron_tester_mouse_click(t, nav_inputs.x + nav_inputs.w * 0.5f, nav_inputs.y + nav_inputs.h * 0.5f);
     TEST_CHECK(st.nav_page == 1);
+    /* Clicking with mouse clears focus-visible outline */
+    TEST_CHECK(gctx->focused_id != 0u);
+    TEST_CHECK(!aron_ctx_show_focus_ring(gctx, gctx->focused_id));
+
+    /* Settle page transition animation & verify NumberSpin center readout pixels */
+    for (int f = 0; f < 10; ++f) {
+        aron_tester_render(t);
+    }
+    AronRect spin_rc = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "spin_workers", &spin_rc));
+    TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_inputs.png"));
+    bool found_spin_glyph = false;
+    int sx0 = (int)(spin_rc.x + 34.0f);
+    int sx1 = (int)(spin_rc.x + spin_rc.w - 34.0f);
+    int sy0 = (int)(spin_rc.y + 6.0f);
+    int sy1 = (int)(spin_rc.y + spin_rc.h - 6.0f);
+    for (int py = sy0; py <= sy1 && !found_spin_glyph; ++py) {
+        for (int px = sx0; px <= sx1; ++px) {
+            AronColor c = aron_tester_sample_pixel(t, px, py);
+            if (c.r < 120u && c.g < 120u && c.b < 120u) {
+                found_spin_glyph = true;
+                break;
+            }
+        }
+    }
+    TEST_CHECK(found_spin_glyph);
+
+    /* Tab shows subtle keyboard focus-visible ring, subsequent click hides it */
+    aron_tester_key(t, ARON_KEY_TAB, 0u, true);
+    aron_tester_key(t, ARON_KEY_TAB, 0u, false);
+    TEST_CHECK(aron_ctx_show_focus_ring(gctx, gctx->focused_id));
+    aron_tester_mouse_click(t, nav_inputs.x + nav_inputs.w * 0.5f, nav_inputs.y + nav_inputs.h * 0.5f);
+    TEST_CHECK(!aron_ctx_show_focus_ring(gctx, gctx->focused_id));
 
     AronRect nav_lists = {0};
     TEST_CHECK(aron_tester_get_rect(t, "Lists & Overlays", &nav_lists));
@@ -1635,30 +1669,59 @@ static void test_gallery_snapshot_light_and_dark(void) {
     TEST_CHECK(aron_tester_get_rect(t, "Overview", &nav_over));
     aron_tester_mouse_click(t, nav_over.x + nav_over.w * 0.5f, nav_over.y + nav_over.h * 0.5f);
     TEST_CHECK(st.nav_page == 0);
+    for (int f = 0; f < 10; ++f) {
+        aron_tester_render(t);
+    }
 
     AronRect tab_metrics = {0};
     TEST_CHECK(aron_tester_get_rect(t, "Architecture", &tab_metrics));
     aron_tester_mouse_click(t, tab_metrics.x + tab_metrics.w * 0.5f, tab_metrics.y + tab_metrics.h * 0.5f);
     TEST_CHECK(st.overview_tab == 1);
 
-    /* Verify AceLite navbar color (#438EB9) vs dark (#2C6AA0) & Plum skin (#C6487E) */
-    AronColor nav_light = aron_tester_sample_pixel(t, 360, 22);
-    TEST_CHECK(nav_light.b > nav_light.r);
+    /* Verify TitleBar variants: Standard(40), Compact(32), Dialog(36 close-only), Toolbox(28 close-only) */
+    TEST_CHECK(gctx->titlebar_h == 40.0f && gctx->titlebar_min_btn.w > 0.0f && gctx->titlebar_max_btn.w > 0.0f);
+    st.titlebar_choice = 1;
+    aron_tester_render(t);
+    TEST_CHECK(gctx->titlebar_h == 32.0f && gctx->titlebar_min_btn.w > 0.0f && gctx->titlebar_max_btn.w > 0.0f);
+    st.titlebar_choice = 2;
+    aron_tester_render(t);
+    TEST_CHECK(gctx->titlebar_h == 36.0f && gctx->titlebar_min_btn.w == 0.0f &&
+               gctx->titlebar_max_btn.w == 0.0f && gctx->titlebar_close_btn.w > 0.0f);
+    st.titlebar_choice = 3;
+    aron_tester_render(t);
+    TEST_CHECK(gctx->titlebar_h == 28.0f && gctx->titlebar_min_btn.w == 0.0f &&
+               gctx->titlebar_max_btn.w == 0.0f && gctx->titlebar_close_btn.w > 0.0f);
+    st.titlebar_choice = 0;
 
-    aron_set_theme_mode(aron_tester_ctx(t), ARON_THEME_DARK);
+    /* Verify Backdrop token translucency & Visual Styles (Fluent, Ocean, Rose, Slate) */
+    aron_set_backdrop(gctx, ARON_BACKDROP_MICA);
     aron_tester_render(t);
+    TEST_CHECK(aron_get_theme(gctx)->canvas.a == 0u && aron_get_theme(gctx)->titlebar.a < 255u);
+    aron_set_backdrop(gctx, ARON_BACKDROP_SOLID);
     aron_tester_render(t);
+    TEST_CHECK(aron_get_theme(gctx)->canvas.a == 255u);
+
+    aron_set_theme_style(gctx, ARON_STYLE_OCEAN);
+    aron_tester_render(t);
+    AronColor nav_ocean = aron_tester_sample_pixel(t, 360, 22);
+    TEST_CHECK(nav_ocean.b > nav_ocean.r);
+
+    aron_set_theme_mode(gctx, ARON_THEME_DARK);
+    aron_set_theme_style(gctx, ARON_STYLE_FLUENT);
+    for (int f = 0; f < 10; ++f) {
+        aron_tester_render(t);
+    }
     AronColor dark_px = aron_tester_sample_pixel(t, 320, 300);
     TEST_CHECK(light_px.r != dark_px.r || light_px.g != dark_px.g || light_px.b != dark_px.b);
     TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_dark.png"));
 
-    aron_set_theme_style(aron_tester_ctx(t), ARON_STYLE_ACE_PLUM);
-    TEST_CHECK(aron_get_theme_style(aron_tester_ctx(t)) == ARON_STYLE_ACE_PLUM);
+    aron_set_theme_style(gctx, ARON_STYLE_ROSE);
+    TEST_CHECK(aron_get_theme_style(gctx) == ARON_STYLE_ROSE);
     aron_tester_render(t);
-    AronColor nav_plum = aron_tester_sample_pixel(t, 360, 22);
-    TEST_CHECK(nav_plum.r > nav_plum.b);
+    AronColor nav_rose = aron_tester_sample_pixel(t, 360, 22);
+    TEST_CHECK(nav_rose.r > nav_rose.b);
 
-    aron_set_theme_style(aron_tester_ctx(t), ARON_STYLE_ACELITE);
+    aron_set_theme_style(gctx, ARON_STYLE_FLUENT);
     aron_tester_set_dpi(t, 144u);
     aron_tester_render(t);
     AronColor dark_144 = aron_tester_sample_pixel(t, 480, 420);

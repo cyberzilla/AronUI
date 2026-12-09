@@ -9,6 +9,8 @@ typedef struct AronScrollbarPaint {
     float scroll_y;
     float max_scroll;
     float content_h;
+    float alpha_t;
+    float thickness;
     AronColor thumb_color;
 } AronScrollbarPaint;
 
@@ -17,11 +19,18 @@ typedef struct AronChevronPaint {
     AronColor color;
 } AronChevronPaint;
 
+static AronColor aron__scale_alpha(AronColor c, float t) {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    c.a = (uint8_t)lroundf((float)c.a * t);
+    return c;
+}
+
 static void aron__paint_scrollbar(AronCtx *ui, const AronLayoutNode *node,
                                   AronCmdList *cmds, void *data) {
     (void)ui;
     const AronScrollbarPaint *p = (const AronScrollbarPaint *)data;
-    if (node == NULL || cmds == NULL || p == NULL || p->max_scroll <= 0.5f) {
+    if (node == NULL || cmds == NULL || p == NULL || p->max_scroll <= 0.5f || p->alpha_t <= 0.02f) {
         return;
     }
     AronRect b = node->bounds;
@@ -33,7 +42,7 @@ static void aron__paint_scrollbar(AronCtx *ui, const AronLayoutNode *node,
     float ratio = b.h / p->content_h;
     if (ratio > 1.0f) ratio = 1.0f;
     float thumb_h = track_h * ratio;
-    if (thumb_h < 22.0f) thumb_h = 22.0f;
+    if (thumb_h < 24.0f) thumb_h = 24.0f;
     if (thumb_h > track_h) thumb_h = track_h;
 
     float travel = track_h - thumb_h;
@@ -41,11 +50,12 @@ static void aron__paint_scrollbar(AronCtx *ui, const AronLayoutNode *node,
     if (frac < 0.0f) frac = 0.0f;
     if (frac > 1.0f) frac = 1.0f;
 
+    float w = p->thickness > 0.5f ? p->thickness : 3.0f;
     AronCmdRect rc;
     memset(&rc, 0, sizeof(rc));
-    rc.bounds = (AronRect){b.x + b.w - 7.0f, b.y + pad + travel * frac, 4.0f, thumb_h};
-    rc.radius = 2.0f;
-    rc.color = p->thumb_color;
+    rc.bounds = (AronRect){b.x + b.w - w - 3.5f, b.y + pad + travel * frac, w, thumb_h};
+    rc.radius = w * 0.5f;
+    rc.color = aron__scale_alpha(p->thumb_color, p->alpha_t);
     aron_cmd_push_rect(cmds, &rc);
 }
 
@@ -68,21 +78,27 @@ static void aron__paint_chevron(AronCtx *ui, const AronLayoutNode *node,
     }
 }
 
-static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *st,
+static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *st, bool is_new,
                                       AronRect prev, float view_h, float content_h, bool is_ov) {
     if (ui == NULL || st == NULL) return;
     float max_scroll = content_h - view_h;
     if (max_scroll < 0.0f) max_scroll = 0.0f;
 
+    bool track_hov = false;
+    bool did_scroll = false;
     if (ui->input_active && !aron_ctx_is_occluded(ui, ui->mouse_pos, is_ov) &&
         aron_ctx_in_clip(ui, ui->mouse_pos) && aron_rect_contains(prev, ui->mouse_pos)) {
-        if (ui->wheel_y != 0.0f) {
+        if (ui->wheel_y != 0.0f && max_scroll > 0.5f) {
             st->scroll_y -= ui->wheel_y * 36.0f;
+            did_scroll = true;
             aron_ctx_request_relayout(ui);
         }
-        if (ui->mouse_pressed[0] && max_scroll > 0.5f && ui->mouse_pos.x >= prev.x + prev.w - 14.0f) {
-            st->scroll_drag = true;
-            ui->active_drag_id = id;
+        if (max_scroll > 0.5f && ui->mouse_pos.x >= prev.x + prev.w - 16.0f) {
+            track_hov = true;
+            if (ui->mouse_pressed[0]) {
+                st->scroll_drag = true;
+                ui->active_drag_id = id;
+            }
         }
     }
 
@@ -92,6 +108,7 @@ static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *s
             if (t < 0.0f) t = 0.0f;
             if (t > 1.0f) t = 1.0f;
             st->scroll_y = t * max_scroll;
+            did_scroll = true;
             aron_ctx_request_relayout(ui);
         } else if (!ui->mouse_down[0]) {
             st->scroll_drag = false;
@@ -100,6 +117,33 @@ static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *s
 
     if (st->scroll_y < 0.0f) st->scroll_y = 0.0f;
     if (st->scroll_y > max_scroll) st->scroll_y = max_scroll;
+
+    /* Auto-hide scrollbar visibility & hover thickness state */
+    if (max_scroll <= 0.5f) {
+        st->scroll_alpha_t = 0.0f;
+        st->hover_t = 0.0f;
+        st->scroll_idle_sec = 0.0f;
+    } else if (is_new) {
+        st->scroll_alpha_t = 0.85f;
+        st->hover_t = 0.0f;
+        st->scroll_idle_sec = 0.0f;
+    } else {
+        bool engaged = (did_scroll || track_hov || st->scroll_drag);
+        if (engaged) {
+            st->scroll_idle_sec = 0.0f;
+        } else {
+            st->scroll_idle_sec += ui->dt_sec;
+        }
+        float target_a = (engaged || st->scroll_idle_sec < 0.85f) ? 1.0f : 0.0f;
+        float rate_a = (target_a > st->scroll_alpha_t) ? 18.0f : 6.5f;
+        bool aa = false, ah = false;
+        st->scroll_alpha_t = aron_anim_step(st->scroll_alpha_t, target_a, rate_a, ui->dt_sec, &aa);
+        st->hover_t = aron_anim_step(st->hover_t, (track_hov || st->scroll_drag) ? 1.0f : 0.0f,
+                                     18.0f, ui->dt_sec, &ah);
+        if (aa || ah || (st->scroll_alpha_t > 0.02f && target_a > 0.5f && !engaged)) {
+            aron_ctx_mark_animating(ui);
+        }
+    }
 }
 
 void aron_scroll_begin(AronCtx *ui, const char *id_str, float w, float h) {
@@ -108,7 +152,8 @@ void aron_scroll_begin(AronCtx *ui, const char *id_str, float w, float h) {
     }
     const AronTheme *th = aron_get_theme(ui);
     AronId id = aron_ctx_make_id(ui, id_str);
-    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, NULL);
+    bool is_new = false;
+    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, &is_new);
     bool is_ov = aron_ctx_in_overlay(ui);
 
     AronRect prev = (st != NULL) ? st->prev_bounds : (AronRect){0};
@@ -117,7 +162,7 @@ void aron_scroll_begin(AronCtx *ui, const char *id_str, float w, float h) {
     float max_scroll = content_h - view_h;
     if (max_scroll < 0.0f) max_scroll = 0.0f;
 
-    aron__handle_scroll_input(ui, id, st, prev, view_h, content_h, is_ov);
+    aron__handle_scroll_input(ui, id, st, is_new, prev, view_h, content_h, is_ov);
 
     AronLayoutNode *node = aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = id_str,
@@ -131,15 +176,18 @@ void aron_scroll_begin(AronCtx *ui, const char *id_str, float w, float h) {
     });
     if (node != NULL && st != NULL) {
         node->scroll_y = st->scroll_y;
-        if (max_scroll > 0.5f) {
+        if (max_scroll > 0.5f && st->scroll_alpha_t > 0.02f) {
             AronScrollbarPaint *sp = (AronScrollbarPaint *)aron_arena_alloc(
                 &ui->frame_arena, sizeof(AronScrollbarPaint), _Alignof(AronScrollbarPaint));
             if (sp != NULL) {
                 sp->scroll_y = st->scroll_y;
                 sp->max_scroll = max_scroll;
                 sp->content_h = content_h;
-                sp->thumb_color = th->dark ? aron_rgba(255u, 255u, 255u, 70u)
-                                           : aron_rgba(0u, 0u, 0u, 65u);
+                sp->alpha_t = st->scroll_alpha_t;
+                sp->thickness = 2.5f + 3.5f * st->hover_t;
+                uint8_t base_a = (uint8_t)lroundf(90.0f + 65.0f * st->hover_t);
+                sp->thumb_color = th->dark ? aron_rgba(255u, 255u, 255u, base_a)
+                                           : aron_rgba(0u, 0u, 0u, base_a);
                 node->paint_fn = aron__paint_scrollbar;
                 node->paint_data = sp;
             }
@@ -169,7 +217,8 @@ void aron_virtual_list(AronCtx *ui, const char *id_str, int total_rows, float ro
     int nrows = (total_rows > 0) ? total_rows : 0;
 
     AronId id = aron_ctx_make_id(ui, id_str);
-    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, NULL);
+    bool is_new = false;
+    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, &is_new);
     bool is_ov = aron_ctx_in_overlay(ui);
 
     AronRect prev = (st != NULL) ? st->prev_bounds : (AronRect){0};
@@ -178,7 +227,7 @@ void aron_virtual_list(AronCtx *ui, const char *id_str, int total_rows, float ro
     float max_scroll = total_h - view_h;
     if (max_scroll < 0.0f) max_scroll = 0.0f;
 
-    aron__handle_scroll_input(ui, id, st, prev, view_h, total_h, is_ov);
+    aron__handle_scroll_input(ui, id, st, is_new, prev, view_h, total_h, is_ov);
     float sy = (st != NULL) ? st->scroll_y : 0.0f;
 
     int first = (int)floorf(sy / rh) - 2;
@@ -202,15 +251,18 @@ void aron_virtual_list(AronCtx *ui, const char *id_str, int total_rows, float ro
     if (node != NULL) {
         node->scroll_y = sy - (float)first * rh;
         if (node->scroll_y < 0.0f) node->scroll_y = 0.0f;
-        if (max_scroll > 0.5f) {
+        if (max_scroll > 0.5f && st != NULL && st->scroll_alpha_t > 0.02f) {
             AronScrollbarPaint *sp = (AronScrollbarPaint *)aron_arena_alloc(
                 &ui->frame_arena, sizeof(AronScrollbarPaint), _Alignof(AronScrollbarPaint));
             if (sp != NULL) {
                 sp->scroll_y = sy;
                 sp->max_scroll = max_scroll;
                 sp->content_h = total_h;
-                sp->thumb_color = th->dark ? aron_rgba(255u, 255u, 255u, 70u)
-                                           : aron_rgba(0u, 0u, 0u, 65u);
+                sp->alpha_t = st->scroll_alpha_t;
+                sp->thickness = 2.5f + 3.5f * st->hover_t;
+                uint8_t base_a = (uint8_t)lroundf(90.0f + 65.0f * st->hover_t);
+                sp->thumb_color = th->dark ? aron_rgba(255u, 255u, 255u, base_a)
+                                           : aron_rgba(0u, 0u, 0u, base_a);
                 node->paint_fn = aron__paint_scrollbar;
                 node->paint_data = sp;
             }
@@ -259,19 +311,19 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
 
     AronRect prev = (st != NULL) ? st->prev_bounds : (AronRect){0};
     AronRect ov_prev = (ov_st != NULL) ? ov_st->prev_bounds : (AronRect){0};
-    bool is_open = (st != NULL && st->open_t > 0.5f);
+    bool is_open = (st != NULL && st->val_t > 0.5f);
 
     /* Close if open and Escape or click outside both combo button & dropdown menu */
     if (is_open && ui->input_active) {
         if (ui->key_pressed[ARON_KEY_ESCAPE]) {
-            st->open_t = 0.0f;
+            st->val_t = 0.0f;
             is_open = false;
             aron_ctx_request_relayout(ui);
         } else if (ui->mouse_pressed[0]) {
             bool in_hdr = aron_rect_contains(prev, ui->mouse_pos);
             bool in_menu = aron_rect_contains(ov_prev, ui->mouse_pos);
             if (!in_hdr && !in_menu) {
-                st->open_t = 0.0f;
+                st->val_t = 0.0f;
                 is_open = false;
                 aron_ctx_request_relayout(ui);
             }
@@ -281,6 +333,7 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused &&
         (ui->key_pressed[ARON_KEY_SPACE] || ui->key_pressed[ARON_KEY_ENTER])) {
         clicked = true;
@@ -289,10 +342,24 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
         aron_ctx_set_cursor(ui, ARON_CURSOR_HAND);
     }
     if (clicked && st != NULL) {
-        st->open_t = (st->open_t > 0.5f) ? 0.0f : 1.0f;
-        is_open = (st->open_t > 0.5f);
+        st->val_t = (st->val_t > 0.5f) ? 0.0f : 1.0f;
+        is_open = (st->val_t > 0.5f);
         aron_ctx_set_focus(ui, id);
         aron_ctx_request_relayout(ui);
+    }
+
+    float ot = is_open ? 1.0f : 0.0f;
+    if (st != NULL) {
+        if (!is_open) {
+            st->open_t = 0.0f;
+            ot = 0.0f;
+        } else {
+            if (st->open_t <= 0.01f) st->open_t = 0.15f;
+            bool ao = false;
+            st->open_t = aron_anim_step(st->open_t, 1.0f, 22.0f, ui->dt_sec, &ao);
+            ot = st->open_t;
+            if (ao) aron_ctx_mark_animating(ui);
+        }
     }
 
     int cur = (selected_idx != NULL) ? *selected_idx : 0;
@@ -311,8 +378,8 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
         .gap = 8.0f,
         .radius = th->btn_radius,
         .bg = hovered ? th->control_hover : th->layer_card,
-        .border = (focused || is_open) ? th->border_focus : th->border_control,
-        .border_width = (focused || is_open) ? 1.5f : 1.0f
+        .border = (show_ring || is_open) ? th->border_focus : th->border_control,
+        .border_width = 1.0f
     });
     aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY,
                               preview, th->text_primary, ARON_TEXT_ALIGN_LEFT, false, NULL);
@@ -340,26 +407,34 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
         float est_h = (float)count * 32.0f + 8.0f;
         float win_h = aron_get_height(ui);
         float ax = prev.x;
-        float ay = prev.y + prev.h + 4.0f;
-        if (ay + est_h > win_h - 8.0f && prev.y > est_h + 8.0f) {
-            ay = prev.y - est_h - 4.0f;
-        }
+        bool open_up = (prev.y + prev.h + 4.0f + est_h > win_h - 8.0f && prev.y > est_h + 8.0f);
+        float ay = open_up ? (prev.y - est_h - 4.0f + (1.0f - ot) * 6.0f)
+                           : (prev.y + prev.h + 4.0f - (1.0f - ot) * 6.0f);
 
-        aron_ctx_begin_overlay(ui, ov_id, ax, ay, true, (AronColor){0});
+        aron_ctx_begin_overlay(ui, ov_id, ax, ay, is_open, (AronColor){0});
         aron_push_id(ui, (id_str && id_str[0]) ? id_str : "__combo_ov");
 
-        aron_layout_begin_node(ui->active_tree, ov_id, &(AronBoxCfg){
+        AronLayoutNode *menu = aron_layout_begin_node(ui->active_tree, ov_id, &(AronBoxCfg){
             .dir = ARON_DIR_COL,
             .width = ARON_FIXED(menu_w),
             .height = ARON_FIT(),
             .padding = ARON_PAD(4.0f),
             .gap = 2.0f,
             .radius = th->radius_md,
-            .bg = th->popup,
-            .border = th->border_card,
+            .bg = aron__scale_alpha(th->popup, ot),
+            .border = aron__scale_alpha(th->border_card, ot),
             .border_width = 1.0f,
             .shadow = true
         });
+        if (menu != NULL) {
+            menu->has_custom_rect = true;
+            menu->custom_rect.color = aron__scale_alpha(th->popup, ot);
+            menu->custom_rect.radius = th->radius_md;
+            menu->custom_rect.border_color = aron__scale_alpha(th->border_card, ot);
+            menu->custom_rect.border_width = 1.0f;
+            menu->custom_rect.shadow_size = th->shadow_md;
+            menu->custom_rect.shadow_color = aron__scale_alpha(th->shadow_color, ot);
+        }
 
         for (int i = 0; i < count; ++i) {
             const char *opt = (items[i] != NULL) ? items[i] : "";
@@ -367,8 +442,8 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
             AronWidgetState *ost = aron_state_get(&ui->state_store, oid, ui->frame_index, NULL);
             AronRect oprev = (ost != NULL) ? ost->prev_bounds : (AronRect){0};
 
-            bool ohov = (ost != NULL) && aron_ctx_hovered(ui, oid, oprev, true);
-            bool oclk = (ost != NULL) && aron_ctx_clicked(ui, oid, oprev, true);
+            bool ohov = is_open && (ost != NULL) && aron_ctx_hovered(ui, oid, oprev, true);
+            bool oclk = is_open && (ost != NULL) && aron_ctx_clicked(ui, oid, oprev, true);
             if (ohov) aron_ctx_set_cursor(ui, ARON_CURSOR_HAND);
 
             if (oclk) {
@@ -377,7 +452,7 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
                     cur = i;
                     changed = true;
                 }
-                st->open_t = 0.0f;
+                if (st != NULL) st->val_t = 0.0f;
                 aron_ctx_request_relayout(ui);
             }
 
@@ -393,11 +468,16 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
                 .padding = ARON_PAD_XY(10.0f, 0.0f),
                 .gap = 8.0f,
                 .radius = th->radius_sm,
-                .bg = obg
+                .bg = aron__scale_alpha(obg, ot)
             });
+            if (is_sel) {
+                aron_icon(ui, ARON_ICON_CHECK, 12.0f, aron__scale_alpha(th->accent, ot));
+            } else {
+                ARON_BOX(ui, &(AronBoxCfg){.width = ARON_FIXED(12.0f), .height = ARON_FIXED(12.0f)}) {}
+            }
             aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL),
                                       is_sel ? ARON_FONT_BODY_BOLD : ARON_FONT_BODY,
-                                      opt, is_sel ? th->accent : th->text_primary,
+                                      opt, aron__scale_alpha(is_sel ? th->accent : th->text_primary, ot),
                                       ARON_TEXT_ALIGN_LEFT, false, NULL);
             aron_layout_end_node(ui->active_tree);
         }
@@ -411,23 +491,40 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
 }
 
 bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *open, float width) {
-    if (ui == NULL || open == NULL || !*open) {
+    if (ui == NULL || open == NULL) {
         return false;
     }
     const AronTheme *th = aron_get_theme(ui);
     AronId id = aron_ctx_make_id(ui, id_str);
+    bool is_new = false;
+    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, &is_new);
+
+    if (!*open) {
+        if (st != NULL) st->open_t = 0.0f;
+        return false;
+    }
 
     if (ui->input_active && ui->key_pressed[ARON_KEY_ESCAPE]) {
         *open = false;
+        if (st != NULL) st->open_t = 0.0f;
         aron_ctx_request_relayout(ui);
         return false;
+    }
+
+    float ot = 1.0f;
+    if (st != NULL) {
+        if (is_new || st->open_t <= 0.01f) st->open_t = 0.15f;
+        bool ao = false;
+        st->open_t = aron_anim_step(st->open_t, 1.0f, 18.0f, ui->dt_sec, &ao);
+        ot = st->open_t;
+        if (ao) aron_ctx_mark_animating(ui);
     }
 
     float lw = aron_get_width(ui);
     float lh = aron_get_height(ui);
     float mw = (width > 0.0f) ? width : 400.0f;
 
-    aron_ctx_begin_fullscreen_overlay(ui, id, true, th->overlay_scrim);
+    aron_ctx_begin_fullscreen_overlay(ui, id, true, aron__scale_alpha(th->overlay_scrim, ot));
     aron_push_id(ui, (id_str && id_str[0]) ? id_str : "__modal");
 
     /* Fullscreen centering flex backdrop wrapper */
@@ -435,50 +532,54 @@ bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *
         .dir = ARON_DIR_COL,
         .width = ARON_FIXED(lw),
         .height = ARON_FIXED(lh),
+        .padding = (AronInsets){(1.0f - ot) * 18.0f, 0.0f, 0.0f, 0.0f},
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER
     });
 
     /* Dialog card */
-    aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
+    AronLayoutNode *card = aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = id_str,
         .dir = ARON_DIR_COL,
         .width = ARON_FIXED(mw),
         .height = ARON_FIT(),
-        .padding = ARON_PAD(16.0f),
+        .padding = ARON_PAD(18.0f),
         .gap = 12.0f,
         .radius = th->radius_md,
-        .bg = th->popup,
-        .border = th->border_card,
+        .bg = aron__scale_alpha(th->popup, ot),
+        .border = aron__scale_alpha(th->border_card, ot),
         .border_width = 1.0f,
         .shadow = true
     });
+    if (card != NULL) {
+        card->has_custom_rect = true;
+        card->custom_rect.color = aron__scale_alpha(th->popup, ot);
+        card->custom_rect.radius = th->radius_md;
+        card->custom_rect.border_color = aron__scale_alpha(th->border_card, ot);
+        card->custom_rect.border_width = 1.0f;
+        card->custom_rect.shadow_size = th->shadow_lg;
+        card->custom_rect.shadow_color = aron__scale_alpha(th->shadow_color, ot);
+    }
 
-    /* Modal header row (AceLite card-header style) */
-    AronLayoutNode *hdr = aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__modal_hdr"), &(AronBoxCfg){
+    /* Clean modal header row */
+    aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__modal_hdr"), &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_GROW(1.0f),
-        .height = ARON_FIXED(36.0f),
+        .height = ARON_FIXED(30.0f),
         .justify = ARON_JUSTIFY_SPACE_BETWEEN,
-        .align = ARON_ALIGN_CENTER,
-        .padding = ARON_PAD_XY(10.0f, 0.0f),
-        .radius = th->radius_sm
+        .align = ARON_ALIGN_CENTER
     });
-    if (hdr != NULL) {
-        hdr->has_custom_rect = true;
-        hdr->custom_rect.color = th->card_header_top;
-        hdr->custom_rect.color2 = th->card_header_bot;
-        hdr->custom_rect.has_gradient = true;
-        hdr->custom_rect.radius = th->radius_sm;
-        hdr->custom_rect.border_color = th->card_header_border;
-        hdr->custom_rect.border_width = 1.0f;
-    }
-    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY_BOLD,
-                              title ? title : "", th->text_heading, ARON_TEXT_ALIGN_LEFT, false, NULL);
-    if (aron_button(ui, "\xC3\x97", &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 28.0f, .height = 26.0f})) {
+    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_SUBTITLE,
+                              title ? title : "", aron__scale_alpha(th->text_heading, ot),
+                              ARON_TEXT_ALIGN_LEFT, false, NULL);
+    aron_push_id(ui, "__modal_close");
+    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 28.0f, .height = 28.0f,
+                                            .icon = ARON_ICON_CLOSE})) {
         *open = false;
+        if (st != NULL) st->open_t = 0.0f;
         aron_ctx_request_relayout(ui);
     }
+    aron_pop_id(ui);
     aron_layout_end_node(ui->active_tree);
     return true;
 }
@@ -494,29 +595,45 @@ void aron_modal_end(AronCtx *ui) {
 }
 
 void aron_toast(AronCtx *ui, const char *id_str, const char *msg, AronTone tone, bool *visible) {
-    if (ui == NULL || visible == NULL || !*visible) {
+    if (ui == NULL || visible == NULL) {
         return;
     }
     const AronTheme *th = aron_get_theme(ui);
     AronId id = aron_ctx_make_id(ui, id_str);
-    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, NULL);
+    bool is_new = false;
+    AronWidgetState *st = aron_state_get(&ui->state_store, id, ui->frame_index, &is_new);
 
-    float tw = 300.0f;
+    if (!*visible) {
+        if (st != NULL) st->open_t = 0.0f;
+        return;
+    }
+
+    float ot = 1.0f;
+    if (st != NULL) {
+        if (is_new || st->open_t <= 0.01f) st->open_t = 0.10f;
+        bool ao = false;
+        st->open_t = aron_anim_step(st->open_t, 1.0f, 20.0f, ui->dt_sec, &ao);
+        ot = st->open_t;
+        if (ao) aron_ctx_mark_animating(ui);
+    }
+
+    float tw = 310.0f;
     float th_est = (st != NULL && st->prev_bounds.h > 0.0f) ? st->prev_bounds.h : 48.0f;
     float ax = aron_get_width(ui) - tw - 16.0f;
-    float ay = aron_get_height(ui) - th_est - 16.0f;
+    float ay = aron_get_height(ui) - th_est - 16.0f + (1.0f - ot) * 14.0f;
     if (ax < 8.0f) ax = 8.0f;
     if (ay < 8.0f) ay = 8.0f;
 
     AronColor accent_dot = th->accent;
-    if (tone == ARON_TONE_OK) accent_dot = th->ok_fg;
-    else if (tone == ARON_TONE_WARN) accent_dot = th->warn_fg;
-    else if (tone == ARON_TONE_ERR) accent_dot = th->err_fg;
+    AronIcon ticon = ARON_ICON_INFO;
+    if (tone == ARON_TONE_OK) { accent_dot = th->ok_fg; ticon = ARON_ICON_CHECK; }
+    else if (tone == ARON_TONE_WARN) { accent_dot = th->warn_fg; ticon = ARON_ICON_WARN; }
+    else if (tone == ARON_TONE_ERR) { accent_dot = th->err_fg; ticon = ARON_ICON_ERROR; }
 
     aron_ctx_begin_overlay(ui, id, ax, ay, false, (AronColor){0});
     aron_push_id(ui, (id_str && id_str[0]) ? id_str : "__toast");
 
-    aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
+    AronLayoutNode *card = aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = id_str,
         .dir = ARON_DIR_ROW,
         .width = ARON_FIXED(tw),
@@ -525,28 +642,36 @@ void aron_toast(AronCtx *ui, const char *id_str, const char *msg, AronTone tone,
         .padding = ARON_PAD_XY(12.0f, 10.0f),
         .gap = 10.0f,
         .radius = th->radius_md,
-        .bg = th->popup,
-        .border = th->border_card,
+        .bg = aron__scale_alpha(th->popup, ot),
+        .border = aron__scale_alpha(th->border_card, ot),
         .border_width = 1.0f,
         .shadow = true
     });
+    if (card != NULL) {
+        card->has_custom_rect = true;
+        card->custom_rect.color = aron__scale_alpha(th->popup, ot);
+        card->custom_rect.radius = th->radius_md;
+        card->custom_rect.border_color = aron__scale_alpha(th->border_card, ot);
+        card->custom_rect.border_width = 1.0f;
+        card->custom_rect.shadow_size = th->shadow_md;
+        card->custom_rect.shadow_color = aron__scale_alpha(th->shadow_color, ot);
+    }
 
-    aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, NULL), &(AronBoxCfg){
-        .width = ARON_FIXED(4.0f),
-        .height = ARON_FIXED(20.0f),
-        .radius = 2.0f,
-        .bg = accent_dot
-    });
-    aron_layout_end_node(ui->active_tree);
+    aron_icon(ui, ticon, 15.0f, aron__scale_alpha(accent_dot, ot));
 
     aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY,
-                              msg ? msg : "", th->text_primary, ARON_TEXT_ALIGN_LEFT, true,
+                              msg ? msg : "", aron__scale_alpha(th->text_primary, ot),
+                              ARON_TEXT_ALIGN_LEFT, true,
                               &(AronBoxCfg){.width = ARON_GROW(1.0f)});
 
-    if (aron_button(ui, "\xC3\x97", &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 24.0f, .height = 24.0f})) {
+    aron_push_id(ui, "__toast_close");
+    if (aron_button(ui, NULL, &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 24.0f, .height = 24.0f,
+                                            .icon = ARON_ICON_CLOSE})) {
         *visible = false;
+        if (st != NULL) st->open_t = 0.0f;
         aron_ctx_request_relayout(ui);
     }
+    aron_pop_id(ui);
 
     aron_layout_end_node(ui->active_tree);
     aron_pop_id(ui);

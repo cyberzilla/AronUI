@@ -16,10 +16,10 @@ typedef enum {
 } AronThemeMode;
 
 typedef enum {
-    ARON_STYLE_ACELITE = 0,
-    ARON_STYLE_FLUENT,
-    ARON_STYLE_ACE_PLUM,
-    ARON_STYLE_ACE_SILVER
+    ARON_STYLE_FLUENT = 0,
+    ARON_STYLE_OCEAN,
+    ARON_STYLE_ROSE,
+    ARON_STYLE_SLATE
 } AronThemeStyle;
 
 typedef enum {
@@ -52,7 +52,7 @@ typedef struct AronTheme {
     AronColor popup;
     AronColor overlay_scrim;
 
-    /* Sidebar & Card Header tokens (AceLite chrome) */
+    /* Sidebar & Card Header tokens */
     AronColor sidebar_bg;
     AronColor sidebar_border;
     AronColor sidebar_item_border;
@@ -123,6 +123,7 @@ typedef struct AronTheme {
 
 AronTheme aron_theme_preset(bool dark);
 AronTheme aron_theme_preset_style(bool dark, AronThemeStyle style);
+void aron_theme_apply_backdrop(AronTheme *theme, AronBackdropMode backdrop);
 
 #ifdef __cplusplus
 }

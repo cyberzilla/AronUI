@@ -307,6 +307,47 @@ static AronColor aron__win32_query_system_accent(void) {
     return aron_rgb(0, 120, 212);
 }
 
+static bool aron__win32_set_accent_blur(HWND hwnd, bool dark, AronBackdropMode backdrop) {
+    typedef enum {
+        WCA_ACCENT_STATE_DISABLED = 0,
+        WCA_ACCENT_ENABLE_BLURBEHIND = 3,
+        WCA_ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
+    } WCA_ACCENT_STATE;
+    typedef struct {
+        WCA_ACCENT_STATE AccentState;
+        DWORD AccentFlags;
+        DWORD GradientColor;
+        DWORD AnimationId;
+    } ACCENT_POLICY;
+    typedef struct {
+        DWORD Attrib;
+        PVOID pvData;
+        SIZE_T cbData;
+    } WINCOMPATTRDATA;
+    typedef BOOL(WINAPI *SetWinCompAttrFn)(HWND, WINCOMPATTRDATA *);
+
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    if (!u32 || !hwnd) return false;
+    SetWinCompAttrFn fn = (SetWinCompAttrFn)(uintptr_t)GetProcAddress(u32, "SetWindowCompositionAttribute");
+    if (!fn) return false;
+
+    ACCENT_POLICY pol;
+    memset(&pol, 0, sizeof(pol));
+    if (backdrop == ARON_BACKDROP_SOLID) {
+        pol.AccentState = WCA_ACCENT_STATE_DISABLED;
+    } else if (backdrop == ARON_BACKDROP_ACRYLIC) {
+        pol.AccentState = WCA_ACCENT_ENABLE_ACRYLICBLURBEHIND;
+        pol.AccentFlags = 2u;
+        pol.GradientColor = dark ? 0x99202226u : 0xA8F5F7FAu;
+    } else {
+        pol.AccentState = WCA_ACCENT_ENABLE_BLURBEHIND;
+        pol.AccentFlags = 2u;
+        pol.GradientColor = dark ? 0xB81E2024u : 0xB8F3F5F8u;
+    }
+    WINCOMPATTRDATA data = {19u /* WCA_ACCENT_POLICY */, &pol, sizeof(pol)};
+    return fn(hwnd, &data) != FALSE;
+}
+
 static AronBackdropMode aron__win32_sync_dwm_chrome(AronPlatformWindow *win, bool dark,
                                                      AronBackdropMode backdrop) {
     if (win == NULL || win->hwnd == NULL) {
@@ -321,24 +362,31 @@ static AronBackdropMode aron__win32_sync_dwm_chrome(AronPlatformWindow *win, boo
     (void)DwmSetWindowAttribute(win->hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
 
     AronBackdropMode effective = ARON_BACKDROP_SOLID;
-    if (backdrop != ARON_BACKDROP_SOLID && win->has_noredirection && aron__is_win11_backdrop_supported()) {
-        int bt = 1; /* DWMSBT_NONE */
-        if (backdrop == ARON_BACKDROP_MICA) bt = 2;
-        else if (backdrop == ARON_BACKDROP_ACRYLIC) bt = 3;
-        else if (backdrop == ARON_BACKDROP_MICA_ALT) bt = 4;
-
-        HRESULT hr = DwmSetWindowAttribute(win->hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &bt, sizeof(bt));
-        if (SUCCEEDED(hr)) {
+    if (backdrop != ARON_BACKDROP_SOLID && win->has_noredirection) {
+        if (aron__is_win11_backdrop_supported()) {
             MARGINS m = {-1, -1, -1, -1};
             if (SUCCEEDED(DwmExtendFrameIntoClientArea(win->hwnd, &m))) {
-                effective = backdrop;
+                int bt = 2; /* DWMSBT_MAINWINDOW (Mica) */
+                if (backdrop == ARON_BACKDROP_ACRYLIC) bt = 3;      /* DWMSBT_TRANSIENTWINDOW */
+                else if (backdrop == ARON_BACKDROP_MICA_ALT) bt = 4; /* DWMSBT_TABBEDWINDOW */
+                if (SUCCEEDED(DwmSetWindowAttribute(win->hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &bt, sizeof(bt)))) {
+                    effective = backdrop;
+                }
             }
+        } else if (aron__win32_set_accent_blur(win->hwnd, dark, backdrop)) {
+            MARGINS m = {-1, -1, -1, -1};
+            (void)DwmExtendFrameIntoClientArea(win->hwnd, &m);
+            effective = backdrop;
         }
     }
 
     if (effective == ARON_BACKDROP_SOLID) {
-        int bt_none = 1;
-        (void)DwmSetWindowAttribute(win->hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &bt_none, sizeof(bt_none));
+        if (aron__is_win11_backdrop_supported()) {
+            int bt_none = 1; /* DWMSBT_NONE */
+            (void)DwmSetWindowAttribute(win->hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &bt_none, sizeof(bt_none));
+        } else {
+            (void)aron__win32_set_accent_blur(win->hwnd, dark, ARON_BACKDROP_SOLID);
+        }
         MARGINS m = {0, 0, 0, 0};
         (void)DwmExtendFrameIntoClientArea(win->hwnd, &m);
     }
@@ -916,11 +964,8 @@ static AronPlatformWindow *aron__win32_create_window(const AronPlatformWindowCfg
     w->cur_size_ns = LoadCursorW(NULL, IDC_SIZENS);
     w->active_cursor = ARON_CURSOR_ARROW;
 
-    DWORD ex_style = 0;
-    if (cfg->backdrop != ARON_BACKDROP_SOLID && aron__is_win11_backdrop_supported()) {
-        ex_style |= WS_EX_NOREDIRECTIONBITMAP;
-        w->has_noredirection = true;
-    }
+    DWORD ex_style = WS_EX_NOREDIRECTIONBITMAP;
+    w->has_noredirection = true;
     DWORD style = WS_OVERLAPPEDWINDOW;
 
     uint32_t sys_dpi = aron__query_hwnd_dpi(NULL);

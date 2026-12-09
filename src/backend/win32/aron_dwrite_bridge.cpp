@@ -67,10 +67,19 @@ struct AronD2dCtx {
     ID2D1Bitmap1 *target_bmp;
     ID2D1SolidColorBrush *solid_brush;
     ID2D1StrokeStyle *round_stroke;
+    float dpi_scale;
     ClipEntry clips[ARON_D2D_MAX_CLIP_STACK];
     int clip_depth;
     bool in_draw;
 };
+
+static inline float d2d_snap_edge(float v, float s) {
+    return (s > 0.0f) ? (floorf(v * s + 0.5f) / s) : v;
+}
+
+static inline float d2d_snap_center(float v, float s) {
+    return (s > 0.0f) ? ((floorf(v * s) + 0.5f) / s) : v;
+}
 
 static uint64_t dw_fnv1a(uint64_t seed, const void *data, size_t len) {
     uint64_t h = (seed == 0u) ? 14695981039346656037ULL : seed;
@@ -386,8 +395,8 @@ void aron_dw_draw_text(AronDwCtx *dw, void *d2d1_dc_void, AronFontRole role,
         return;
     }
 
-    D2D1_RECT_F clip_rc = {bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h};
-    dc->PushAxisAlignedClip(&clip_rc, D2D1_ANTIALIAS_MODE_ALIASED);
+    D2D1_RECT_F clip_rc = {bounds.x - 1.5f, bounds.y - 0.5f, bounds.x + bounds.w + 1.5f, bounds.y + bounds.h + 1.0f};
+    dc->PushAxisAlignedClip(&clip_rc, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     D2D1_POINT_2F origin = {bounds.x, bounds.y};
     dc->DrawTextLayout(origin, e->layout, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     dc->PopAxisAlignedClip();
@@ -577,9 +586,11 @@ bool aron_d2d_set_target_surface(AronD2dCtx *d2d, void *dxgi_surface_void,
     if (FAILED(hr) || !d2d->target_bmp) {
         return false;
     }
+    d2d->dpi_scale = bp.dpiX / 96.0f;
     d2d->dc->SetTarget(d2d->target_bmp);
     d2d->dc->SetDpi(bp.dpiX, bp.dpiY);
     d2d->dc->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+    d2d->dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     d2d->dc->SetTextAntialiasMode(
         (cleartype && !premultiplied) ? D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE : D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     return true;
@@ -600,28 +611,37 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
     ID2D1DeviceContext *dc = d2d->dc;
     if (!d2d->solid_brush) return;
 
+    float s = d2d->dpi_scale > 0.0f ? d2d->dpi_scale : 1.0f;
+    AronRect sb = {
+        d2d_snap_edge(rc->bounds.x, s),
+        d2d_snap_edge(rc->bounds.y, s),
+        d2d_snap_edge(rc->bounds.x + rc->bounds.w, s) - d2d_snap_edge(rc->bounds.x, s),
+        d2d_snap_edge(rc->bounds.y + rc->bounds.h, s) - d2d_snap_edge(rc->bounds.y, s)
+    };
+    if (sb.w <= 0.0f || sb.h <= 0.0f) return;
+
     float r[4] = {rc->radii[0], rc->radii[1], rc->radii[2], rc->radii[3]};
     bool any_var = (r[0] > 0.0f || r[1] > 0.0f || r[2] > 0.0f || r[3] > 0.0f);
     if (!any_var) {
         float uni = rc->radius > 0.0f ? rc->radius : 0.0f;
         r[0] = r[1] = r[2] = r[3] = uni;
     }
-    float max_r = (rc->bounds.w < rc->bounds.h ? rc->bounds.w : rc->bounds.h) * 0.5f;
+    float max_r = (sb.w < sb.h ? sb.w : sb.h) * 0.5f;
     for (int i = 0; i < 4; ++i) {
         if (r[i] > max_r) r[i] = max_r;
         if (r[i] < 0.0f) r[i] = 0.0f;
     }
     bool uniform = (fabsf(r[0] - r[1]) < 0.01f && fabsf(r[0] - r[2]) < 0.01f && fabsf(r[0] - r[3]) < 0.01f);
 
-    /* Soft layered elevation shadow (lightweight cached-style multi-ring pass) */
+    /* Proportional soft ambient elevation shadow */
     if (rc->shadow_size > 0.5f && rc->shadow_color.a > 0u) {
-        const int rings = 4;
+        const int rings = 3;
         float base_a = (FLOAT)rc->shadow_color.a / 255.0f;
         for (int i = rings; i >= 1; --i) {
             float t = (float)i / (float)rings;
-            float exp_px = rc->shadow_size * t;
-            float y_off = exp_px * 0.35f;
-            float alpha = base_a * (1.0f - t * 0.78f) * 0.42f;
+            float exp_px = rc->shadow_size * t * 0.65f;
+            float y_off = 0.8f + exp_px * 0.45f;
+            float alpha = base_a * (1.0f - t * 0.72f) * 0.20f;
             D2D1_COLOR_F sc = {
                 (FLOAT)rc->shadow_color.r / 255.0f,
                 (FLOAT)rc->shadow_color.g / 255.0f,
@@ -630,9 +650,9 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
             };
             d2d->solid_brush->SetColor(&sc);
             D2D1_ROUNDED_RECT sr = {
-                {rc->bounds.x - exp_px, rc->bounds.y - exp_px * 0.5f + y_off,
-                 rc->bounds.x + rc->bounds.w + exp_px, rc->bounds.y + rc->bounds.h + exp_px + y_off},
-                r[0] + exp_px * 0.6f, r[0] + exp_px * 0.6f
+                {sb.x - exp_px * 0.45f, sb.y - exp_px * 0.15f + y_off,
+                 sb.x + sb.w + exp_px * 0.45f, sb.y + sb.h + exp_px * 0.55f + y_off},
+                r[0] + exp_px * 0.35f, r[0] + exp_px * 0.35f
             };
             dc->FillRoundedRectangle(&sr, d2d->solid_brush);
         }
@@ -648,8 +668,8 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
         ID2D1GradientStopCollection *stop_col = NULL;
         if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, &stop_col)) && stop_col) {
             D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES lbp = {
-                {rc->bounds.x, rc->bounds.y},
-                {rc->bounds.x, rc->bounds.y + rc->bounds.h}
+                {sb.x, sb.y},
+                {sb.x, sb.y + sb.h}
             };
             if (SUCCEEDED(dc->CreateLinearGradientBrush(&lbp, NULL, stop_col, &grad_brush)) && grad_brush) {
                 fill_brush = grad_brush;
@@ -663,25 +683,35 @@ static void d2d_draw_rect_cmd(AronD2dCtx *d2d, const AronCmdRect *rc) {
 
     if (uniform) {
         D2D1_ROUNDED_RECT rr = {
-            {rc->bounds.x, rc->bounds.y, rc->bounds.x + rc->bounds.w, rc->bounds.y + rc->bounds.h},
+            {sb.x, sb.y, sb.x + sb.w, sb.y + sb.h},
             r[0], r[0]
         };
         if (fill_brush) {
-            dc->FillRoundedRectangle(&rr, fill_brush);
+            if (r[0] < 0.05f) {
+                dc->FillRectangle(&rr.rect, fill_brush);
+            } else {
+                dc->FillRoundedRectangle(&rr, fill_brush);
+            }
         }
         if (rc->border_width > 0.0f && rc->border_color.a > 0u) {
             float half = rc->border_width * 0.5f;
+            float bw_px = rc->border_width * s;
+            float inset = (bw_px <= 1.5f) ? (0.5f / s) : half;
             D2D1_ROUNDED_RECT brr = {
-                {rc->bounds.x + half, rc->bounds.y + half,
-                 rc->bounds.x + rc->bounds.w - half, rc->bounds.y + rc->bounds.h - half},
-                r[0] > half ? r[0] - half : 0.0f,
-                r[0] > half ? r[0] - half : 0.0f
+                {sb.x + inset, sb.y + inset,
+                 sb.x + sb.w - inset, sb.y + sb.h - inset},
+                r[0] > inset ? r[0] - inset : 0.0f,
+                r[0] > inset ? r[0] - inset : 0.0f
             };
             d2d->solid_brush->SetColor(d2d_color(rc->border_color));
-            dc->DrawRoundedRectangle(&brr, d2d->solid_brush, rc->border_width, NULL);
+            if (r[0] < 0.05f) {
+                dc->DrawRectangle(&brr.rect, d2d->solid_brush, rc->border_width, NULL);
+            } else {
+                dc->DrawRoundedRectangle(&brr, d2d->solid_brush, rc->border_width, NULL);
+            }
         }
     } else {
-        ID2D1PathGeometry *pg = d2d_build_var_round_rect(d2d->factory, rc->bounds, r);
+        ID2D1PathGeometry *pg = d2d_build_var_round_rect(d2d->factory, sb, r);
         if (pg) {
             if (fill_brush) {
                 dc->FillGeometry(pg, fill_brush, NULL);
@@ -711,9 +741,17 @@ bool aron_d2d_submit_cmds(AronD2dCtx *d2d, AronDwCtx *dw, const AronCmd *cmds, s
             break;
         case ARON_CMD_LINE:
             if (d2d->solid_brush && cmd->data.line.color.a > 0u && cmd->data.line.thickness > 0.0f) {
+                float s = d2d->dpi_scale > 0.0f ? d2d->dpi_scale : 1.0f;
+                float x1 = cmd->data.line.x1, y1 = cmd->data.line.y1;
+                float x2 = cmd->data.line.x2, y2 = cmd->data.line.y2;
+                if (fabsf(y1 - y2) < 0.01f) {
+                    y1 = y2 = d2d_snap_center(y1, s);
+                } else if (fabsf(x1 - x2) < 0.01f) {
+                    x1 = x2 = d2d_snap_center(x1, s);
+                }
                 d2d->solid_brush->SetColor(d2d_color(cmd->data.line.color));
-                D2D1_POINT_2F p0 = {cmd->data.line.x1, cmd->data.line.y1};
-                D2D1_POINT_2F p1 = {cmd->data.line.x2, cmd->data.line.y2};
+                D2D1_POINT_2F p0 = {x1, y1};
+                D2D1_POINT_2F p1 = {x2, y2};
                 d2d->dc->DrawLine(p0, p1, d2d->solid_brush, cmd->data.line.thickness, d2d->round_stroke);
             }
             break;

@@ -151,8 +151,8 @@ static void aron__paint_spin_dividers(AronCtx *ui, const AronLayoutNode *node,
         return;
     }
     AronRect b = node->bounds;
-    aron_cmd_push_line(cmds, b.x + 28.0f, b.y + 1.0f, b.x + 28.0f, b.y + b.h - 1.0f, 1.0f, p->divider);
-    aron_cmd_push_line(cmds, b.x + b.w - 28.0f, b.y + 1.0f, b.x + b.w - 28.0f, b.y + b.h - 1.0f, 1.0f, p->divider);
+    aron_cmd_push_line(cmds, b.x + 29.0f, b.y + 1.0f, b.x + 29.0f, b.y + b.h - 1.0f, 1.0f, p->divider);
+    aron_cmd_push_line(cmds, b.x + b.w - 29.0f, b.y + 1.0f, b.x + b.w - 29.0f, b.y + b.h - 1.0f, 1.0f, p->divider);
 }
 
 bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
@@ -160,7 +160,7 @@ bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
         return false;
     }
     const AronTheme *th = aron_get_theme(ui);
-    AronBtnCfg cfg = {ARON_BTN_SECONDARY, 0.0f, 0.0f, false};
+    AronBtnCfg cfg = {ARON_BTN_SECONDARY, 0.0f, 0.0f, false, ARON_ICON_NONE};
     if (opt_cfg != NULL) {
         cfg = *opt_cfg;
     }
@@ -179,6 +179,7 @@ bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
     bool pressed = hovered && ui->mouse_down[0];
     bool clicked = (!cfg.disabled && st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = !cfg.disabled && aron_ctx_has_focus(ui, id);
+    bool show_ring = !cfg.disabled && aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_ENTER] || ui->key_pressed[ARON_KEY_SPACE])) {
         clicked = true;
     }
@@ -219,9 +220,9 @@ bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
         fg = th->text_disabled;
         border = th->divider;
     } else if (navbar_pill) {
-        /* AceLite .nav-pill-btn styling on colored header navbar */
-        bg = aron_color_lerp(aron_rgba(0u, 0u, 0u, 38u), aron_rgba(0u, 0u, 0u, 72u), ht);
-        if (pressed) bg = aron_rgba(0u, 0u, 0u, 92u);
+        /* Translucent pill button on colored accent title bars */
+        bg = aron_color_lerp(aron_rgba(0u, 0u, 0u, 36u), aron_rgba(0u, 0u, 0u, 70u), ht);
+        if (pressed) bg = aron_rgba(0u, 0u, 0u, 90u);
         fg = th->titlebar_fg;
         border = aron_rgba(255u, 255u, 255u, 64u);
     } else if (cfg.kind == ARON_BTN_PRIMARY) {
@@ -246,28 +247,43 @@ bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
         border = th->border_control;
     }
 
-    if (focused) {
+    if (show_ring) {
         border = navbar_pill ? aron_rgb(255u, 255u, 255u) : th->border_focus;
-        bw = 1.5f;
+        bw = 1.0f;
     }
 
+    float def_h = (ui->in_titlebar && (ui->titlebar_kind == ARON_TITLEBAR_COMPACT ||
+                                       ui->titlebar_kind == ARON_TITLEBAR_TOOLBOX))
+                      ? 26.0f
+                      : (ui->in_titlebar ? 28.0f : 32.0f);
+    float btn_h = (cfg.height > 0.0f) ? cfg.height : def_h;
+    bool has_icon = (cfg.icon != ARON_ICON_NONE);
+    bool has_lbl = (lbl[0] != '\0');
+    float pad_x = (has_icon && !has_lbl) ? 8.0f : (ui->in_titlebar ? 10.0f : 13.0f);
+
     aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
-        .id = lbl[0] ? lbl : NULL,
+        .id = has_lbl ? lbl : NULL,
         .dir = ARON_DIR_ROW,
         .width = (cfg.width > 0.0f) ? ARON_FIXED(cfg.width) : ARON_FIT(),
-        .height = (cfg.height > 0.0f) ? ARON_FIXED(cfg.height) : ARON_FIXED(33.0f),
+        .height = ARON_FIXED(btn_h),
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER,
-        .padding = ARON_PAD_XY(14.0f, 0.0f),
+        .padding = ARON_PAD_XY(pad_x, 0.0f),
+        .gap = (has_icon && has_lbl) ? 7.0f : 0.0f,
         .radius = th->btn_radius,
         .bg = bg,
         .border = border,
         .border_width = bw,
         .shadow = (!cfg.disabled && cfg.kind == ARON_BTN_PRIMARY && !th->dark)
     });
-    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL),
-                              cfg.kind == ARON_BTN_PRIMARY ? ARON_FONT_BODY_BOLD : ARON_FONT_BODY,
-                              lbl, fg, ARON_TEXT_ALIGN_CENTER, false, NULL);
+    if (has_icon) {
+        aron_icon(ui, cfg.icon, ui->in_titlebar ? 13.0f : 14.0f, fg);
+    }
+    if (has_lbl) {
+        aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL),
+                                  cfg.kind == ARON_BTN_PRIMARY ? ARON_FONT_BODY_BOLD : ARON_FONT_BODY,
+                                  lbl, fg, ARON_TEXT_ALIGN_CENTER, false, NULL);
+    }
     aron_layout_end_node(ui->active_tree);
 
     aron_ctx_set_last_widget(ui, id, prev, is_ov);
@@ -290,6 +306,7 @@ bool aron_checkbox(AronCtx *ui, const char *label, bool *checked) {
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_SPACE] || ui->key_pressed[ARON_KEY_ENTER])) {
         clicked = true;
     }
@@ -327,7 +344,7 @@ bool aron_checkbox(AronCtx *ui, const char *label, bool *checked) {
         aron_color_lerp(th->layer_card, th->control_hover, ht),
         th->accent, vt);
     AronColor box_border = aron_color_lerp(th->border_control, th->accent, vt);
-    if (focused) box_border = th->border_focus;
+    if (show_ring) box_border = th->border_focus;
 
     aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = lbl[0] ? lbl : NULL,
@@ -345,7 +362,7 @@ bool aron_checkbox(AronCtx *ui, const char *label, bool *checked) {
         .radius = 3.5f,
         .bg = box_bg,
         .border = box_border,
-        .border_width = focused ? 1.5f : 1.0f
+        .border_width = 1.0f
     });
     if (box != NULL) {
         AronCheckPaint *cp = (AronCheckPaint *)aron_arena_alloc(
@@ -386,6 +403,7 @@ bool aron_toggle_switch(AronCtx *ui, const char *label, bool *on) {
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_SPACE] || ui->key_pressed[ARON_KEY_ENTER])) {
         clicked = true;
     }
@@ -419,10 +437,10 @@ bool aron_toggle_switch(AronCtx *ui, const char *label, bool *on) {
         }
     }
 
-    AronColor off_base = th->dark ? aron_rgb(72u, 85u, 92u) : aron_rgb(197u, 207u, 217u); /* form.css #c5cfd9 */
+    AronColor off_base = th->dark ? aron_rgb(72u, 85u, 92u) : aron_rgb(197u, 207u, 217u);
     AronColor track_off = aron_color_lerp(off_base, th->control_hover, ht * 0.4f);
     AronColor track_bg = aron_color_lerp(track_off, th->accent, vt);
-    AronColor track_border = focused ? th->border_focus : aron_color_lerp(track_off, th->accent, vt);
+    AronColor track_border = show_ring ? th->border_focus : aron_color_lerp(track_off, th->accent, vt);
 
     aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = lbl[0] ? lbl : NULL,
@@ -440,7 +458,7 @@ bool aron_toggle_switch(AronCtx *ui, const char *label, bool *on) {
         .radius = 10.5f,
         .bg = track_bg,
         .border = track_border,
-        .border_width = focused ? 1.5f : 0.0f
+        .border_width = show_ring ? 1.0f : 0.0f
     });
     if (track != NULL) {
         AronTogglePaint *tp = (AronTogglePaint *)aron_arena_alloc(
@@ -483,6 +501,7 @@ bool aron_radio_button(AronCtx *ui, const char *group_id, const char *label,
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused && (ui->key_pressed[ARON_KEY_SPACE] || ui->key_pressed[ARON_KEY_ENTER])) {
         clicked = true;
     }
@@ -519,7 +538,7 @@ bool aron_radio_button(AronCtx *ui, const char *group_id, const char *label,
         aron_color_lerp(th->layer_card, th->control_hover, ht),
         th->accent, vt);
     AronColor ring_border = aron_color_lerp(th->border_control, th->accent, vt);
-    if (focused) ring_border = th->border_focus;
+    if (show_ring) ring_border = th->border_focus;
 
     aron_layout_begin_node(ui->active_tree, id, &(AronBoxCfg){
         .id = lbl[0] ? lbl : NULL,
@@ -537,7 +556,7 @@ bool aron_radio_button(AronCtx *ui, const char *group_id, const char *label,
         .radius = 9.0f,
         .bg = ring_bg,
         .border = ring_border,
-        .border_width = focused ? 1.5f : 1.0f
+        .border_width = 1.0f
     });
     if (ring != NULL) {
         AronRadioPaint *rp = (AronRadioPaint *)aron_arena_alloc(
@@ -579,6 +598,7 @@ bool aron_slider(AronCtx *ui, const char *id_str, float min_v, float max_v, floa
     AronRect prev = (st != NULL) ? st->prev_bounds : (AronRect){0};
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (hovered) aron_ctx_set_cursor(ui, ARON_CURSOR_HAND);
 
     if (ui->input_active && ui->mouse_pressed[0] && hovered) {
@@ -626,13 +646,21 @@ bool aron_slider(AronCtx *ui, const char *id_str, float min_v, float max_v, floa
     if (target_frac > 1.0f) target_frac = 1.0f;
 
     float ht = (hovered || dragging) ? 1.0f : 0.0f;
+    float vt = target_frac;
     if (st != NULL) {
         if (is_new) {
             st->hover_t = ht;
+            st->val_t = vt;
         } else {
-            bool ah = false;
+            bool ah = false, av = false;
             st->hover_t = aron_anim_step(st->hover_t, ht, 16.0f, ui->dt_sec, &ah);
-            if (ah) aron_ctx_mark_animating(ui);
+            if (dragging) {
+                st->val_t = vt;
+            } else {
+                st->val_t = aron_anim_step(st->val_t, vt, 20.0f, ui->dt_sec, &av);
+            }
+            vt = st->val_t;
+            if (ah || av) aron_ctx_mark_animating(ui);
         }
     }
 
@@ -640,15 +668,15 @@ bool aron_slider(AronCtx *ui, const char *id_str, float min_v, float max_v, floa
         .id = id_str,
         .width = ARON_GROW(1.0f),
         .height = ARON_FIXED(28.0f),
-        .border = focused ? th->border_focus : (AronColor){0},
-        .border_width = focused ? 1.0f : 0.0f,
+        .border = show_ring ? th->border_focus : (AronColor){0},
+        .border_width = show_ring ? 1.0f : 0.0f,
         .radius = th->btn_radius
     });
     if (node != NULL) {
         AronSliderPaint *sp = (AronSliderPaint *)aron_arena_alloc(
             &ui->frame_arena, sizeof(AronSliderPaint), _Alignof(AronSliderPaint));
         if (sp != NULL) {
-            sp->frac = target_frac;
+            sp->frac = vt;
             sp->active = hovered || dragging;
             sp->track = th->dark ? aron_rgb(56u, 68u, 74u) : aron_rgb(220u, 227u, 236u);
             sp->fill = th->accent;
@@ -679,6 +707,7 @@ bool aron_number_spin(AronCtx *ui, const char *id_str, int min_v, int max_v, int
 
     AronRect prev = (st != NULL) ? st->prev_bounds : (AronRect){0};
     bool focused = aron_ctx_has_focus(ui, id);
+    bool show_ring = aron_ctx_show_focus_ring(ui, id);
 
     aron_push_id(ui, (id_str && id_str[0]) ? id_str : "__spin");
     AronId dec_id = aron_ctx_make_id(ui, "__dec");
@@ -727,10 +756,11 @@ bool aron_number_spin(AronCtx *ui, const char *id_str, int min_v, int max_v, int
         .width = ARON_FIXED(124.0f),
         .height = ARON_FIXED(33.0f),
         .align = ARON_ALIGN_CENTER,
+        .padding = ARON_PAD(1.0f),
         .radius = th->btn_radius,
         .bg = th->layer_card,
-        .border = focused ? th->border_focus : th->border_control,
-        .border_width = focused ? 1.5f : 1.0f,
+        .border = show_ring ? th->border_focus : th->border_control,
+        .border_width = 1.0f,
         .clip = true
     });
     if (spin != NULL) {
@@ -746,38 +776,39 @@ bool aron_number_spin(AronCtx *ui, const char *id_str, int min_v, int max_v, int
     aron_layout_begin_node(ui->active_tree, dec_id, &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_FIXED(28.0f),
-        .height = ARON_FIXED(33.0f),
+        .height = ARON_FIXED(31.0f),
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER,
         .bg = dec_hov ? th->control_hover : th->control_bg
     });
     aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY_BOLD,
                               "-", (cur > min_v) ? th->text_primary : th->text_disabled,
-                              ARON_TEXT_ALIGN_CENTER, false, NULL);
+                              ARON_TEXT_ALIGN_CENTER, false, &(AronBoxCfg){ .width = ARON_GROW(1.0f) });
     aron_layout_end_node(ui->active_tree);
 
     aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, NULL), &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_GROW(1.0f),
-        .height = ARON_FIXED(33.0f),
+        .height = ARON_FIXED(31.0f),
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER
     });
-    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_MONO,
-                              num_buf, th->text_primary, ARON_TEXT_ALIGN_CENTER, false, NULL);
+    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY,
+                              num_buf, th->text_primary, ARON_TEXT_ALIGN_CENTER, false,
+                              &(AronBoxCfg){ .width = ARON_GROW(1.0f) });
     aron_layout_end_node(ui->active_tree);
 
     aron_layout_begin_node(ui->active_tree, inc_id, &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_FIXED(28.0f),
-        .height = ARON_FIXED(33.0f),
+        .height = ARON_FIXED(31.0f),
         .justify = ARON_JUSTIFY_CENTER,
         .align = ARON_ALIGN_CENTER,
         .bg = inc_hov ? th->control_hover : th->control_bg
     });
     aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY_BOLD,
                               "+", (cur < max_v) ? th->text_primary : th->text_disabled,
-                              ARON_TEXT_ALIGN_CENTER, false, NULL);
+                              ARON_TEXT_ALIGN_CENTER, false, &(AronBoxCfg){ .width = ARON_GROW(1.0f) });
     aron_layout_end_node(ui->active_tree);
 
     aron_layout_end_node(ui->active_tree);
