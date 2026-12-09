@@ -1,4 +1,5 @@
 #include "aronui/aron_types.h"
+#include "aronui/aron_theme.h"
 #include "core/aron_internal.h"
 
 #include <math.h>
@@ -220,9 +221,162 @@ static void test_arena_hash_and_utf8(void) {
     TEST_CHECK(strcmp(unterminated, "abcd") == 0);
 }
 
+static void test_theme_anim_and_cmdlist(void) {
+    /* 1. WinUI 3 Light/Dark theme presets */
+    AronTheme light = aron_theme_preset(false);
+    AronTheme dark = aron_theme_preset(true);
+
+    TEST_CHECK(!light.dark && dark.dark);
+    TEST_CHECK(light.canvas.r != dark.canvas.r || light.canvas.g != dark.canvas.g || light.canvas.b != dark.canvas.b);
+    TEST_CHECK(light.text_primary.r != dark.text_primary.r);
+
+    /* Valid contrast: dark text on light canvas, light text on dark canvas */
+    TEST_CHECK(light.canvas.r > 200 && light.canvas.g > 200 && light.canvas.b > 200);
+    TEST_CHECK(light.text_primary.r < 60 && light.text_primary.g < 60 && light.text_primary.b < 60);
+    TEST_CHECK(dark.canvas.r < 60 && dark.canvas.g < 60 && dark.canvas.b < 60);
+    TEST_CHECK(dark.text_primary.r > 200 && dark.text_primary.g > 200 && dark.text_primary.b > 200);
+
+    /* Semantic & surface tokens populated */
+    TEST_CHECK(light.accent.a == 255 && dark.accent.a == 255);
+    TEST_CHECK(light.layer_card.a > 0 && dark.layer_card.a > 0);
+    TEST_CHECK(light.ok_fg.g > light.ok_fg.r && light.err_fg.r > light.err_fg.g);
+    TEST_CHECK(dark.ok_fg.g > dark.ok_fg.r && dark.err_fg.r > dark.err_fg.g);
+    TEST_CHECK(light.neu_fg.a == 255 && dark.neu_fg.a == 255);
+
+    /* Radii & font sizes */
+    TEST_CHECK(light.radius_sm == 4.0f && light.radius_md == 6.0f && light.radius_lg == 10.0f && light.radius_pill == 9999.0f);
+    TEST_CHECK(dark.radius_sm == 4.0f && dark.radius_md == 6.0f && dark.radius_lg == 10.0f && dark.radius_pill == 9999.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_CAPTION] == 12.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_BODY] == 14.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_BODY_BOLD] == 14.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_SUBTITLE] == 16.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_TITLE] == 20.0f);
+    TEST_CHECK(light.font_sizes[ARON_FONT_MONO] == 13.0f);
+
+    /* Theme mode & backdrop enums exist */
+    TEST_CHECK(ARON_THEME_LIGHT != ARON_THEME_DARK && ARON_THEME_DARK != ARON_THEME_SYSTEM);
+    TEST_CHECK(ARON_BACKDROP_SOLID != ARON_BACKDROP_MICA && ARON_BACKDROP_MICA_ALT != ARON_BACKDROP_ACRYLIC);
+
+    /* 2. Animation engine */
+    bool active = false;
+    float v = aron_anim_step(0.0f, 1.0f, 18.0f, 0.016f, &active);
+    TEST_CHECK(active == true);
+    TEST_CHECK(v > 0.0f && v < 1.0f);
+
+    float snapped = aron_anim_step(0.9995f, 1.0f, 18.0f, 0.016f, &active);
+    TEST_CHECK(snapped == 1.0f);
+    TEST_CHECK(active == false);
+
+    float cur = 0.0f;
+    for (int i = 0; i < 60; ++i) {
+        cur = aron_anim_step(cur, 1.0f, 18.0f, 0.016f, &active);
+    }
+    TEST_CHECK(cur == 1.0f && active == false);
+
+    /* NaN, negative dt, and NULL active_out guards */
+    TEST_CHECK(aron_anim_step(0.4f, 1.0f, 18.0f, -0.016f, &active) == 0.4f && !active);
+    TEST_CHECK(aron_anim_step(0.4f, 1.0f, 18.0f, NAN, &active) == 0.4f && !active);
+    TEST_CHECK(aron_anim_step(NAN, 1.0f, 18.0f, 0.016f, &active) == 1.0f && !active);
+    TEST_CHECK(aron_anim_step(0.4f, NAN, 18.0f, 0.016f, &active) == 0.4f && !active);
+    float no_out = aron_anim_step(0.4f, 1.0f, 18.0f, 0.016f, NULL);
+    TEST_CHECK(no_out > 0.4f && no_out < 1.0f);
+
+    /* 3. Draw command list + cross-arena append */
+    AronArena base_arena;
+    AronArena overlay_arena;
+    aron_arena_init(&base_arena, 256);
+    aron_arena_init(&overlay_arena, 256);
+
+    AronCmdList base_list;
+    AronCmdList overlay_list;
+    aron_cmdlist_init(&base_list, &base_arena);
+    aron_cmdlist_init(&overlay_list, &overlay_arena);
+
+    aron_cmd_push_rect(&base_list, &(AronCmdRect){
+        .bounds = {0.0f, 0.0f, 200.0f, 100.0f},
+        .radius = light.radius_md,
+        .color = light.layer_card,
+        .border_color = light.border_card,
+        .border_width = 1.0f
+    });
+    aron_cmd_push_clip(&base_list, (AronRect){4.0f, 4.0f, 192.0f, 92.0f}, light.radius_sm);
+
+    char stack_txt[32] = "Base Label";
+    aron_cmd_push_text(&base_list, ARON_FONT_BODY, stack_txt,
+                       (AronRect){10.0f, 10.0f, 120.0f, 24.0f},
+                       light.text_primary, ARON_ALIGN_LEFT, false);
+    memset(stack_txt, 'X', sizeof(stack_txt) - 1u);
+    aron_cmd_pop_clip(&base_list);
+
+    aron_cmd_push_rect(&overlay_list, &(AronCmdRect){
+        .bounds = {20.0f, 20.0f, 160.0f, 40.0f},
+        .radii = {6.0f, 6.0f, 0.0f, 0.0f},
+        .color = light.popup,
+        .color2 = light.layer_subtle,
+        .has_gradient = true
+    });
+    aron_cmd_push_text(&overlay_list, ARON_FONT_TITLE, "Overlay Menu",
+                       (AronRect){24.0f, 24.0f, 150.0f, 30.0f},
+                       light.text_primary, ARON_ALIGN_CENTER, true);
+
+    TEST_CHECK(aron_cmdlist_append(&base_list, &overlay_list));
+    aron_arena_destroy(&overlay_arena);
+
+    TEST_CHECK(base_list.count == 6u);
+    TEST_CHECK(base_list.items[0].type == ARON_CMD_RECT);
+    TEST_CHECK(base_list.items[0].data.rect.radii[0] == 6.0f && base_list.items[0].data.rect.radii[3] == 6.0f);
+    TEST_CHECK(base_list.items[1].type == ARON_CMD_CLIP_PUSH);
+    TEST_CHECK(base_list.items[2].type == ARON_CMD_TEXT);
+    TEST_CHECK(strcmp(base_list.items[2].data.text.utf8, "Base Label") == 0);
+    TEST_CHECK(base_list.items[3].type == ARON_CMD_CLIP_POP);
+    TEST_CHECK(base_list.items[4].type == ARON_CMD_RECT);
+    TEST_CHECK(base_list.items[4].data.rect.has_gradient);
+    TEST_CHECK(base_list.items[4].data.rect.radii[0] == 6.0f && base_list.items[4].data.rect.radii[2] == 0.0f);
+    TEST_CHECK(base_list.items[5].type == ARON_CMD_TEXT);
+    TEST_CHECK(strcmp(base_list.items[5].data.text.utf8, "Overlay Menu") == 0);
+
+    /* Reserved command tags & image command compile cleanly */
+    aron_cmd_push_image(&base_list, NULL, (AronRect){0.0f, 0.0f, 32.0f, 32.0f}, 4.0f);
+    TEST_CHECK(base_list.count == 7u);
+    TEST_CHECK(base_list.items[6].type == ARON_CMD_IMAGE);
+    TEST_CHECK(base_list.items[6].data.image.radius == 4.0f);
+    TEST_CHECK(ARON_CMD_BLUR_REGION_RESERVED != ARON_CMD_CUSTOM_PASS_RESERVED);
+
+    /* Growth past initial 64-command capacity & clear/reuse */
+    for (int i = 0; i < 100; ++i) {
+        aron_cmd_push_rect(&base_list, &(AronCmdRect){
+            .bounds = {(float)i, 0.0f, 10.0f, 10.0f},
+            .radius = -1.0f,
+            .color = dark.accent
+        });
+    }
+    TEST_CHECK(base_list.count == 107u);
+    TEST_CHECK(base_list.items[106].data.rect.bounds.x == 99.0f);
+    TEST_CHECK(base_list.items[106].data.rect.radii[0] == 0.0f);
+
+    aron_cmdlist_clear(&base_list);
+    TEST_CHECK(base_list.count == 0u);
+    aron_cmd_push_text(&base_list, ARON_FONT_MONO, NULL,
+                       (AronRect){0.0f, 0.0f, 50.0f, 20.0f},
+                       dark.text_primary, ARON_ALIGN_RIGHT, false);
+    TEST_CHECK(base_list.count == 1u);
+    TEST_CHECK(strcmp(base_list.items[0].data.text.utf8, "") == 0);
+
+    /* Vtable contracts compile cleanly without Windows headers */
+    AronBackendOps be_ops = {0};
+    AronPlatformOps pl_ops = {0};
+    AronMeasureTextFn mfn = NULL;
+    (void)be_ops;
+    (void)pl_ops;
+    (void)mfn;
+
+    aron_arena_destroy(&base_arena);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
-    printf("All Task 1 tests passed.\n");
+    test_theme_anim_and_cmdlist();
+    printf("All Task 1-2 tests passed.\n");
     return 0;
 }

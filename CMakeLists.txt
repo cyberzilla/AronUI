@@ -20,6 +20,9 @@ endif()
 add_library(aronui STATIC
     src/core/aron_arena.c
     src/core/aron_hash.c
+    src/core/aron_theme.c
+    src/core/aron_anim.c
+    src/core/aron_cmd.c
 )
 
 target_include_directories(aronui
