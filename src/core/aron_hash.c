@@ -43,7 +43,10 @@ static size_t aron__utf8_expected_cont(uint8_t lead) {
 }
 
 size_t aron_utf8_next(const char *s, size_t len, size_t byte_pos) {
-    if (s == NULL || byte_pos >= len) {
+    if (s == NULL) {
+        return 0u;
+    }
+    if (byte_pos >= len) {
         return len;
     }
     uint8_t lead = (uint8_t)s[byte_pos];
@@ -74,8 +77,10 @@ bool aron_utf8_insert_capped(char *buf, size_t cap, size_t *caret, const char *i
     }
 
     const char *nul = (const char *)memchr(buf, '\0', cap);
-    size_t cur_len = (nul != NULL) ? (size_t)(nul - buf) : (cap - 1u);
-    if (cur_len >= cap) {
+    size_t cur_len;
+    if (nul != NULL) {
+        cur_len = (size_t)(nul - buf);
+    } else {
         cur_len = cap - 1u;
         buf[cur_len] = '\0';
     }

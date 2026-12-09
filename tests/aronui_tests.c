@@ -1,6 +1,7 @@
 #include "aronui/aron_types.h"
 #include "core/aron_internal.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -36,6 +37,9 @@ static void test_types_and_geometry(void) {
     AronColor cl_mid = aron_color_lerp(aron_rgba(0, 0, 0, 0), aron_rgba(100, 200, 50, 254), 0.5f);
     TEST_CHECK(cl_mid.r == 50 && cl_mid.g == 100 && cl_mid.b == 25 && cl_mid.a == 127);
 
+    AronColor cl_nan = aron_color_lerp(aron_rgba(12, 34, 56, 78), aron_rgba(200, 210, 220, 230), NAN);
+    TEST_CHECK(cl_nan.r == 12 && cl_nan.g == 34 && cl_nan.b == 56 && cl_nan.a == 78);
+
     AronRect r = {10.0f, 20.0f, 100.0f, 50.0f};
     TEST_CHECK(aron_rect_contains(r, (AronVec2){10.0f, 20.0f}));
     TEST_CHECK(aron_rect_contains(r, (AronVec2){50.0f, 40.0f}));
@@ -51,6 +55,10 @@ static void test_types_and_geometry(void) {
     AronRect r3 = {200.0f, 200.0f, 10.0f, 10.0f};
     AronRect empty = aron_rect_intersect(r, r3);
     TEST_CHECK(empty.w == 0.0f && empty.h == 0.0f);
+
+    AronRect r_nan = {NAN, 20.0f, 100.0f, 50.0f};
+    AronRect empty_nan = aron_rect_intersect(r_nan, r2);
+    TEST_CHECK(empty_nan.x == 0.0f && empty_nan.y == 0.0f && empty_nan.w == 0.0f && empty_nan.h == 0.0f);
 
     AronInsets ins = {1.0f, 2.0f, 3.0f, 4.0f};
     TEST_CHECK(ins.top == 1.0f && ins.right == 2.0f && ins.bottom == 3.0f && ins.left == 4.0f);
@@ -156,6 +164,7 @@ static void test_arena_hash_and_utf8(void) {
     const size_t ulen = strlen(utf8);
     TEST_CHECK(ulen == 8);
 
+    TEST_CHECK(aron_utf8_next(NULL, 5, 0) == 0);
     TEST_CHECK(aron_utf8_next(utf8, ulen, 0) == 1);
     TEST_CHECK(aron_utf8_next(utf8, ulen, 1) == 3);
     TEST_CHECK(aron_utf8_next(utf8, ulen, 3) == 7);
@@ -196,12 +205,19 @@ static void test_arena_hash_and_utf8(void) {
     TEST_CHECK(exact_caret == 4);
     TEST_CHECK(strcmp(exact_buf, "ab\xC3\xA9") == 0);
 
-    /* Null and zero-cap edge cases */
+    /* Null, zero-cap, and non-NUL-terminated buffer edge cases */
     TEST_CHECK(!aron_utf8_insert_capped(NULL, 10, &exact_caret, "a", 1));
     char zero_buf[1] = "";
     size_t zcaret = 0;
     TEST_CHECK(!aron_utf8_insert_capped(zero_buf, 0, &zcaret, "a", 1));
     TEST_CHECK(!aron_utf8_insert_capped(zero_buf, 1, &zcaret, "a", 1));
+
+    char unterminated[5] = {'a', 'b', 'c', 'd', 'e'};
+    size_t ucaret = 10;
+    TEST_CHECK(!aron_utf8_insert_capped(unterminated, sizeof(unterminated), &ucaret, "x", 1));
+    TEST_CHECK(ucaret == 4);
+    TEST_CHECK(unterminated[4] == '\0');
+    TEST_CHECK(strcmp(unterminated, "abcd") == 0);
 }
 
 int main(void) {

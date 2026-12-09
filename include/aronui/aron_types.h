@@ -113,18 +113,29 @@ static inline bool aron_rect_contains(AronRect r, AronVec2 pt) {
            pt.y >= r.y && pt.y < (r.y + r.h);
 }
 
+static inline bool aron__is_nan_f(float v) {
+    return !(v >= 0.0f || v < 0.0f);
+}
+
 static inline AronRect aron_rect_intersect(AronRect a, AronRect b) {
-    float ax1 = a.x + (a.w > 0.0f ? a.w : 0.0f);
-    float ay1 = a.y + (a.h > 0.0f ? a.h : 0.0f);
-    float bx1 = b.x + (b.w > 0.0f ? b.w : 0.0f);
-    float by1 = b.y + (b.h > 0.0f ? b.h : 0.0f);
+    if (aron__is_nan_f(a.x) || aron__is_nan_f(a.y) ||
+        aron__is_nan_f(b.x) || aron__is_nan_f(b.y) ||
+        !(a.w > 0.0f && a.h > 0.0f && b.w > 0.0f && b.h > 0.0f)) {
+        AronRect empty = {0.0f, 0.0f, 0.0f, 0.0f};
+        return empty;
+    }
+
+    float ax1 = a.x + a.w;
+    float ay1 = a.y + a.h;
+    float bx1 = b.x + b.w;
+    float by1 = b.y + b.h;
 
     float x0 = (a.x > b.x) ? a.x : b.x;
     float y0 = (a.y > b.y) ? a.y : b.y;
     float x1 = (ax1 < bx1) ? ax1 : bx1;
     float y1 = (ay1 < by1) ? ay1 : by1;
 
-    if (x1 <= x0 || y1 <= y0) {
+    if (!(x1 > x0 && y1 > y0)) {
         AronRect empty = {0.0f, 0.0f, 0.0f, 0.0f};
         return empty;
     }
