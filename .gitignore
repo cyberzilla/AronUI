@@ -1,0 +1,11 @@
+build/
+build-rel/
+out/
+.worktrees/
+.superpowers/
+.vs/
+*.pdb
+*.ilk
+*.obj
+*.user
+test_artifacts/
