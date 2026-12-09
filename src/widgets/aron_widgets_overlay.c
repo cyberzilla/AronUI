@@ -26,6 +26,31 @@ static AronColor aron__scale_alpha(AronColor c, float t) {
     return c;
 }
 
+static void aron__calc_scrollbar_geom(AronRect b, float content_h, float scroll_y,
+                                       float *out_track_y, float *out_thumb_y,
+                                       float *out_thumb_h, float *out_travel) {
+    float pad = 4.0f;
+    float track_y = b.y + pad;
+    float track_h = b.h - pad * 2.0f;
+    if (track_h < 12.0f) track_h = 12.0f;
+    float ratio = (content_h > 0.0f) ? (b.h / content_h) : 1.0f;
+    if (ratio > 1.0f) ratio = 1.0f;
+    float thumb_h = track_h * ratio;
+    if (thumb_h < 24.0f) thumb_h = 24.0f;
+    if (thumb_h > track_h) thumb_h = track_h;
+    float travel = track_h - thumb_h;
+    if (travel < 0.0f) travel = 0.0f;
+    float max_scroll = content_h - b.h;
+    float frac = (max_scroll > 0.5f) ? (scroll_y / max_scroll) : 0.0f;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    float thumb_y = track_y + travel * frac;
+    if (out_track_y) *out_track_y = track_y;
+    if (out_thumb_y) *out_thumb_y = thumb_y;
+    if (out_thumb_h) *out_thumb_h = thumb_h;
+    if (out_travel) *out_travel = travel;
+}
+
 static void aron__paint_scrollbar(AronCtx *ui, const AronLayoutNode *node,
                                   AronCmdList *cmds, void *data) {
     (void)ui;
@@ -34,26 +59,16 @@ static void aron__paint_scrollbar(AronCtx *ui, const AronLayoutNode *node,
         return;
     }
     AronRect b = node->bounds;
-    float pad = 4.0f;
-    float track_h = b.h - pad * 2.0f;
-    if (track_h < 12.0f || p->content_h <= 0.0f) {
+    if (b.h < 20.0f || p->content_h <= 0.0f) {
         return;
     }
-    float ratio = b.h / p->content_h;
-    if (ratio > 1.0f) ratio = 1.0f;
-    float thumb_h = track_h * ratio;
-    if (thumb_h < 24.0f) thumb_h = 24.0f;
-    if (thumb_h > track_h) thumb_h = track_h;
-
-    float travel = track_h - thumb_h;
-    float frac = p->scroll_y / p->max_scroll;
-    if (frac < 0.0f) frac = 0.0f;
-    if (frac > 1.0f) frac = 1.0f;
+    float thumb_y = 0.0f, thumb_h = 0.0f;
+    aron__calc_scrollbar_geom(b, p->content_h, p->scroll_y, NULL, &thumb_y, &thumb_h, NULL);
 
     float w = p->thickness > 0.5f ? p->thickness : 3.0f;
     AronCmdRect rc;
     memset(&rc, 0, sizeof(rc));
-    rc.bounds = (AronRect){b.x + b.w - w - 3.5f, b.y + pad + travel * frac, w, thumb_h};
+    rc.bounds = (AronRect){b.x + b.w - w - 3.5f, thumb_y, w, thumb_h};
     rc.radius = w * 0.5f;
     rc.color = aron__scale_alpha(p->thumb_color, p->alpha_t);
     aron_cmd_push_rect(cmds, &rc);
@@ -76,6 +91,11 @@ static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *s
     float max_scroll = content_h - view_h;
     if (max_scroll < 0.0f) max_scroll = 0.0f;
 
+    float track_y = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, travel = 0.0f;
+    if (prev.h > 8.0f && max_scroll > 0.5f) {
+        aron__calc_scrollbar_geom(prev, content_h, st->scroll_y, &track_y, &thumb_y, &thumb_h, &travel);
+    }
+
     bool track_hov = false;
     bool did_scroll = false;
     if (ui->input_active && !aron_ctx_is_occluded(ui, ui->mouse_pos, is_ov) &&
@@ -85,23 +105,36 @@ static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *s
             did_scroll = true;
             aron_ctx_request_relayout(ui);
         }
-        if (max_scroll > 0.5f && ui->mouse_pos.x >= prev.x + prev.w - 16.0f) {
+        if (max_scroll > 0.5f && ui->mouse_pos.x >= prev.x + prev.w - 18.0f) {
             track_hov = true;
+            aron_ctx_set_cursor(ui, ARON_CURSOR_HAND);
             if (ui->mouse_pressed[0]) {
                 st->scroll_drag = true;
                 ui->active_drag_id = id;
+                if (ui->mouse_pos.y >= thumb_y && ui->mouse_pos.y <= thumb_y + thumb_h) {
+                    /* Preserve exact grab point within thumb so initial click never jumps */
+                    st->drag_offset = ui->mouse_pos.y - thumb_y;
+                } else {
+                    /* Track click outside thumb jumps thumb center to cursor and starts drag */
+                    st->drag_offset = thumb_h * 0.5f;
+                }
             }
         }
     }
 
     if (st->scroll_drag) {
-        if (ui->mouse_down[0] && ui->active_drag_id == id && prev.h > 8.0f && max_scroll > 0.5f) {
-            float t = (ui->mouse_pos.y - prev.y) / prev.h;
+        if (ui->mouse_down[0] && ui->active_drag_id == id && travel > 0.5f && max_scroll > 0.5f) {
+            aron_ctx_set_cursor(ui, ARON_CURSOR_HAND);
+            float desired_thumb_y = ui->mouse_pos.y - st->drag_offset;
+            float t = (desired_thumb_y - track_y) / travel;
             if (t < 0.0f) t = 0.0f;
             if (t > 1.0f) t = 1.0f;
-            st->scroll_y = t * max_scroll;
+            float next_scroll = t * max_scroll;
+            if (fabsf(next_scroll - st->scroll_y) > 0.25f) {
+                st->scroll_y = next_scroll;
+                aron_ctx_request_relayout(ui);
+            }
             did_scroll = true;
-            aron_ctx_request_relayout(ui);
         } else if (!ui->mouse_down[0]) {
             st->scroll_drag = false;
         }
@@ -324,6 +357,32 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
 
     bool hovered = (st != NULL) && aron_ctx_hovered(ui, id, prev, is_ov);
     bool clicked = (st != NULL) && aron_ctx_clicked(ui, id, prev, is_ov);
+    /* Allow clicking this ComboBox's own header to toggle/close it while its dropdown overlay is active */
+    if (is_open && !is_ov && ui->input_active && st != NULL &&
+        aron_rect_contains(prev, ui->mouse_pos) &&
+        !aron_rect_contains(ov_prev, ui->mouse_pos) &&
+        aron_ctx_in_clip(ui, ui->mouse_pos)) {
+        bool blocked_by_other = false;
+        for (int i = 0; i < ui->prev_overlay_count; ++i) {
+            if (!ui->prev_overlay_blocking[i]) continue;
+            AronRect r = ui->prev_overlays[i];
+            bool same_menu = (fabsf(r.x - ov_prev.x) < 1.0f && fabsf(r.y - ov_prev.y) < 1.0f &&
+                              fabsf(r.w - ov_prev.w) < 1.0f && fabsf(r.h - ov_prev.h) < 1.0f);
+            if (!same_menu) {
+                blocked_by_other = true;
+                break;
+            }
+        }
+        if (!blocked_by_other) {
+            hovered = true;
+            if (ui->mouse_pressed[0]) {
+                ui->active_drag_id = id;
+            }
+            if (ui->mouse_released[0] && ui->active_drag_id == id) {
+                clicked = true;
+            }
+        }
+    }
     bool focused = aron_ctx_has_focus(ui, id);
     bool show_ring = aron_ctx_show_focus_ring(ui, id);
     if (ui->input_active && focused &&

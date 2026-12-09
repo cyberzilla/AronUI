@@ -1565,13 +1565,25 @@ static void test_scroll_virtual_list_combo_modal_toast(void) {
     TEST_CHECK(st.vlist_calls > 0 && st.vlist_calls < 30);
     TEST_CHECK(st.vlist_min_row > 0);
 
+    /* 1b. Manual VirtualList scrollbar thumb drag: zero initial jump, full 0..9999 range */
+    int row_before_drag = st.vlist_min_row;
+    float sb_x = rv.x + rv.w - 6.0f;
+    float sb_grab_y = rv.y + 12.0f;
+    aron_tester_mouse_down(t, sb_x, sb_grab_y);
+    TEST_CHECK(st.vlist_min_row == row_before_drag);
+    aron_tester_mouse_move(t, sb_x, rv.y + rv.h - 4.0f);
+    TEST_CHECK(st.vlist_max_row == 9999);
+    aron_tester_mouse_move(t, sb_x, rv.y + 4.0f);
+    TEST_CHECK(st.vlist_min_row == 0);
+    aron_tester_mouse_up(t, sb_x, rv.y + 4.0f);
+
     /* 2. ScrollView clip bounds hit-blocking */
     AronRect r_hidden = {0};
     TEST_CHECK(aron_tester_get_rect(t, "ScrollBtn_6", &r_hidden));
     aron_tester_mouse_click(t, r_hidden.x + r_hidden.w * 0.5f, r_hidden.y + r_hidden.h * 0.5f);
     TEST_CHECK(st.hidden_scroll_clicks == 0);
 
-    /* 3. ComboBox overlay isolation: click opens, option updates & doesn't click behind, outside dismisses */
+    /* 3. ComboBox overlay isolation: click opens, click header toggles closed, option updates, outside dismisses */
     AronRect rc = {0};
     TEST_CHECK(aron_tester_get_rect(t, "flavor_combo", &rc));
     aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
@@ -1582,9 +1594,17 @@ static void test_scroll_virtual_list_combo_modal_toast(void) {
     TEST_CHECK(st.combo_idx == 1);
     TEST_CHECK(st.behind_clicks == 0);
 
-    /* Reopen ComboBox, click outside right over "Behind Combo" -> dismisses WITHOUT clicking it */
+    /* Reopen ComboBox, click header directly -> closes cleanly without changing selection */
     aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
     AronRect r_m2 = {0};
+    TEST_CHECK(aron_tester_get_rect(t, "Espresso", &r_m2));
+    aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
+    TEST_CHECK(!aron_tester_get_rect(t, "Espresso", &r_m2));
+    TEST_CHECK(st.combo_idx == 1);
+    TEST_CHECK(st.behind_clicks == 0);
+
+    /* Reopen ComboBox, click outside right over "Behind Combo" -> dismisses WITHOUT clicking it */
+    aron_tester_mouse_click(t, rc.x + rc.w * 0.5f, rc.y + rc.h * 0.5f);
     TEST_CHECK(aron_tester_get_rect(t, "Espresso", &r_m2));
     AronRect r_behind = {0};
     TEST_CHECK(aron_tester_get_rect(t, "Behind Combo", &r_behind));
