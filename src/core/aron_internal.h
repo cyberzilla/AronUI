@@ -66,9 +66,24 @@ typedef enum {
     ARON_CMD_CLIP_POP,
     ARON_CMD_IMAGE,
     ARON_CMD_LINE,
+    ARON_CMD_ICON,
     ARON_CMD_BLUR_REGION_RESERVED,
     ARON_CMD_CUSTOM_PASS_RESERVED
 } AronCmdType;
+
+typedef enum {
+    ARON__ICON_CHEV_DOWN = 100,
+    ARON__ICON_CHEV_UP   = 101,
+    ARON__ICON_CAP_MIN   = 102,
+    ARON__ICON_CAP_MAX   = 103,
+    ARON__ICON_CAP_REST  = 104
+} AronInternalIcon;
+
+typedef struct AronCmdIcon {
+    int icon_id;
+    AronRect bounds;
+    AronColor color;
+} AronCmdIcon;
 
 typedef struct AronCmdLine {
     float x1;
@@ -139,6 +154,7 @@ typedef struct AronCmd {
         AronCmdClip clip;
         AronCmdImage image;
         AronCmdLine line;
+        AronCmdIcon icon;
         AronCmdBlurReserved blur_reserved;
         AronCmdCustomReserved custom_reserved;
     } data;
@@ -164,6 +180,7 @@ void aron_cmd_pop_clip(AronCmdList *list);
 void aron_cmd_push_image(AronCmdList *list, AronImage *img, AronRect bounds, float radius);
 void aron_cmd_push_line(AronCmdList *list, float x1, float y1, float x2, float y2,
                         float thickness, AronColor color);
+void aron_cmd_push_icon(AronCmdList *list, int icon_id, AronRect bounds, AronColor color);
 
 /* ---- Render backend vtable ---- */
 

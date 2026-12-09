@@ -492,6 +492,18 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
         }
         break;
 
+    case WM_NCPAINT:
+        if (w->custom_titlebar) {
+            return 0;
+        }
+        break;
+
+    case WM_NCACTIVATE:
+        if (w->custom_titlebar) {
+            return TRUE;
+        }
+        break;
+
     case WM_NCHITTEST:
         if (w->custom_titlebar) {
             RECT wr;
@@ -806,6 +818,10 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
             ev.repeat = ((lp & 0x40000000L) != 0);
             aron__emit_event(w, &ev);
         }
+        if (msg == WM_SYSKEYDOWN && wp == VK_F4 && (GetKeyState(VK_MENU) & 0x8000) != 0) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
         if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) {
             break;
         }
@@ -966,7 +982,10 @@ static AronPlatformWindow *aron__win32_create_window(const AronPlatformWindowCfg
 
     DWORD ex_style = WS_EX_NOREDIRECTIONBITMAP;
     w->has_noredirection = true;
-    DWORD style = WS_OVERLAPPEDWINDOW;
+    /* Keep caption/thickframe/min/max for Snap & DWM corners, strip WS_SYSMENU so OS never paints ghost caption buttons behind translucent titlebar */
+    DWORD style = cfg->custom_titlebar
+        ? (WS_OVERLAPPED | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+        : WS_OVERLAPPEDWINDOW;
 
     uint32_t sys_dpi = aron__query_hwnd_dpi(NULL);
     int req_w = (cfg->width > 0) ? MulDiv(cfg->width, (int)sys_dpi, 96) : 960;

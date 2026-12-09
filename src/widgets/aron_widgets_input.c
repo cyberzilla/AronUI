@@ -277,7 +277,7 @@ bool aron_button(AronCtx *ui, const char *label, const AronBtnCfg *opt_cfg) {
         .shadow = (!cfg.disabled && cfg.kind == ARON_BTN_PRIMARY && !th->dark)
     });
     if (has_icon) {
-        aron_icon(ui, cfg.icon, ui->in_titlebar ? 13.0f : 14.0f, fg);
+        aron_icon(ui, cfg.icon, 14.0f, fg);
     }
     if (has_lbl) {
         aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL),

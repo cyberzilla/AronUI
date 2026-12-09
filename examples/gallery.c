@@ -77,10 +77,10 @@ static void aron__gallery_overview(AronCtx *ui, AronGalleryState *st) {
                                : "Zero external runtime DLLs. Pure C11 public API over Core, Win32 Platform, and Direct2D/DirectWrite Backend.",
                            st->overview_tab == 0 ? ARON_TONE_ACCENT : ARON_TONE_OK);
 
-        ARON_ROW(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 18.0f, .align = ARON_ALIGN_START}) {
-            ARON_COL(ui, &(AronBoxCfg){.width = ARON_FIT(), .gap = 8.0f}) {
+        ARON_COL(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 10.0f}) {
+            ARON_COL(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 6.0f}) {
                 aron_label(ui, "Theme Mode", ARON_FONT_BODY_BOLD, (AronColor){0});
-                ARON_ROW(ui, &(AronBoxCfg){.gap = 12.0f, .align = ARON_ALIGN_CENTER}) {
+                ARON_ROW(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 14.0f, .align = ARON_ALIGN_CENTER}) {
                     if (aron_radio_button(ui, "th_grp", "Light", 0, &st->theme_choice)) {
                         aron_set_theme_mode(ui, ARON_THEME_LIGHT);
                     }
@@ -93,7 +93,7 @@ static void aron__gallery_overview(AronCtx *ui, AronGalleryState *st) {
                 }
             }
 
-            ARON_COL(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 8.0f}) {
+            ARON_COL(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 6.0f}) {
                 aron_label(ui, "Style, Backdrop & Title Bar", ARON_FONT_BODY_BOLD, (AronColor){0});
                 ARON_ROW(ui, &(AronBoxCfg){.width = ARON_GROW(1.0f), .gap = 8.0f}) {
                     const char *styles[] = {"Fluent", "Ocean Blue", "Rose Accent", "Cool Slate"};
@@ -253,8 +253,8 @@ void aron_gallery_render(AronCtx *ui, void *user_data) {
         aron_scroll_begin(ui, "gal_main_scroll", 0.0f, 0.0f);
         ARON_COL(ui, &(AronBoxCfg){
             .width = ARON_GROW(1.0f),
-            .padding = (AronInsets){16.0f + slide_y, 16.0f, 16.0f, 16.0f},
-            .gap = 14.0f
+            .padding = (AronInsets){12.0f + slide_y, 14.0f, 12.0f, 14.0f},
+            .gap = 10.0f
         }) {
             if (st->nav_page == 0) {
                 aron__gallery_overview(ui, st);
@@ -290,9 +290,9 @@ int main(void) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.title = "AronUI Gallery";
     cfg.width = 980;
-    cfg.height = 660;
+    cfg.height = 700;
     cfg.min_width = 680;
-    cfg.min_height = 480;
+    cfg.min_height = 500;
     cfg.backdrop = ARON_BACKDROP_MICA;
     cfg.theme = ARON_THEME_SYSTEM;
     cfg.custom_titlebar = true;

@@ -32,7 +32,16 @@
 
 enum {
     ARON_DW_CACHE_SLOTS = 128,
+    ARON_DW_ICON_CACHE_SLOTS = 32,
     ARON_D2D_MAX_CLIP_STACK = 64
+};
+
+struct DwIconEntry {
+    int icon_id;
+    int q_px;
+    float box_sz;
+    uint64_t last_use;
+    IDWriteTextLayout *layout;
 };
 
 struct DwCacheEntry {
@@ -52,6 +61,8 @@ struct DwCacheEntry {
 struct AronDwCtx {
     IDWriteFactory *factory;
     IDWriteTextFormat *formats[ARON_FONT_COUNT];
+    IDWriteTextFormat *icon_fmt;
+    DwIconEntry icon_cache[ARON_DW_ICON_CACHE_SLOTS];
     DwCacheEntry cache[ARON_DW_CACHE_SLOTS];
     uint64_t stamp;
 };
@@ -224,6 +235,12 @@ AronDwCtx *aron_dw_create(void) {
     const wchar_t *mono_font = dw_has_font_family(sys_fonts, L"Cascadia Mono")
                                    ? L"Cascadia Mono"
                                    : L"Consolas";
+    const wchar_t *icon_font = NULL;
+    if (dw_has_font_family(sys_fonts, L"Segoe Fluent Icons")) {
+        icon_font = L"Segoe Fluent Icons";
+    } else if (dw_has_font_family(sys_fonts, L"Segoe MDL2 Assets")) {
+        icon_font = L"Segoe MDL2 Assets";
+    }
     if (sys_fonts) {
         sys_fonts->Release();
     }
@@ -250,6 +267,16 @@ AronDwCtx *aron_dw_create(void) {
         }
     }
 
+    if (icon_font != NULL) {
+        hr = dw->factory->CreateTextFormat(
+            icon_font, NULL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, 16.0f, L"", &dw->icon_fmt);
+        if (SUCCEEDED(hr) && dw->icon_fmt) {
+            dw->icon_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            dw->icon_fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+    }
+
     return dw;
 }
 
@@ -258,11 +285,23 @@ void aron_dw_clear_cache(AronDwCtx *dw) {
     for (int i = 0; i < ARON_DW_CACHE_SLOTS; ++i) {
         dw_free_entry(&dw->cache[i]);
     }
+    for (int i = 0; i < ARON_DW_ICON_CACHE_SLOTS; ++i) {
+        if (dw->icon_cache[i].layout) {
+            dw->icon_cache[i].layout->Release();
+            dw->icon_cache[i].layout = NULL;
+        }
+        dw->icon_cache[i].icon_id = 0;
+        dw->icon_cache[i].q_px = 0;
+    }
 }
 
 void aron_dw_destroy(AronDwCtx *dw) {
     if (!dw) return;
     aron_dw_clear_cache(dw);
+    if (dw->icon_fmt) {
+        dw->icon_fmt->Release();
+        dw->icon_fmt = NULL;
+    }
     for (int i = 0; i < (int)ARON_FONT_COUNT; ++i) {
         if (dw->formats[i]) {
             dw->formats[i]->Release();
@@ -401,6 +440,122 @@ void aron_dw_draw_text(AronDwCtx *dw, void *d2d1_dc_void, AronFontRole role,
     dc->DrawTextLayout(origin, e->layout, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     dc->PopAxisAlignedClip();
     br->Release();
+}
+
+static wchar_t dw_map_icon_codepoint(int icon_id) {
+    switch (icon_id) {
+    case ARON_ICON_HOME:     return 0xE80Fu;
+    case ARON_ICON_SLIDERS:  return 0xE9E9u;
+    case ARON_ICON_LAYERS:   return 0xE81Eu;
+    case ARON_ICON_SUN:      return 0xE706u;
+    case ARON_ICON_MOON:     return 0xE708u;
+    case ARON_ICON_PALETTE:  return 0xE790u;
+    case ARON_ICON_COPY:     return 0xE8C8u;
+    case ARON_ICON_FOLDER:   return 0xE8B7u;
+    case ARON_ICON_SPARKLES: return 0xE734u;
+    case ARON_ICON_INFO:     return 0xE946u;
+    case ARON_ICON_CHECK:    return 0xE73Eu;
+    case ARON_ICON_WARN:     return 0xE7BAu;
+    case ARON_ICON_ERROR:    return 0xEA39u;
+    case ARON_ICON_CLOSE:    return 0xE8BBu;
+    case ARON__ICON_CHEV_DOWN: return 0xE70Du;
+    case ARON__ICON_CHEV_UP:   return 0xE70Eu;
+    case ARON__ICON_CAP_MIN:   return 0xE921u;
+    case ARON__ICON_CAP_MAX:   return 0xE922u;
+    case ARON__ICON_CAP_REST:  return 0xE923u;
+    default:                 return 0;
+    }
+}
+
+bool aron_dw_draw_icon(AronDwCtx *dw, void *d2d1_dc_void, int icon_id,
+                       AronRect bounds, AronColor color) {
+    if (!dw || !dw->factory || !dw->icon_fmt || !d2d1_dc_void ||
+        bounds.w <= 0.0f || bounds.h <= 0.0f || color.a == 0u) {
+        return false;
+    }
+    wchar_t glyph = dw_map_icon_codepoint(icon_id);
+    if (glyph == 0) {
+        return false;
+    }
+
+    float min_dim = (bounds.w < bounds.h) ? bounds.w : bounds.h;
+    float px = min_dim;
+    if (icon_id == ARON__ICON_CAP_MIN || icon_id == ARON__ICON_CAP_MAX ||
+        icon_id == ARON__ICON_CAP_REST || (icon_id == ARON_ICON_CLOSE && bounds.w >= 26.0f && bounds.h >= 24.0f)) {
+        px = 10.0f;
+    } else if (icon_id == ARON__ICON_CHEV_DOWN || icon_id == ARON__ICON_CHEV_UP) {
+        px = (min_dim >= 12.0f) ? 10.0f : min_dim * 0.7f;
+    } else if (px < 8.0f) {
+        px = 8.0f;
+    }
+
+    int q_px = (int)floorf(px * 4.0f + 0.5f);
+    dw->stamp++;
+
+    DwIconEntry *hit = NULL;
+    int empty_idx = -1;
+    int lru_idx = 0;
+    uint64_t lru_stamp = UINT64_MAX;
+
+    for (int i = 0; i < ARON_DW_ICON_CACHE_SLOTS; ++i) {
+        DwIconEntry *e = &dw->icon_cache[i];
+        if (!e->layout) {
+            if (empty_idx < 0) empty_idx = i;
+            continue;
+        }
+        if (e->icon_id == icon_id && e->q_px == q_px) {
+            e->last_use = dw->stamp;
+            hit = e;
+            break;
+        }
+        if (e->last_use < lru_stamp) {
+            lru_stamp = e->last_use;
+            lru_idx = i;
+        }
+    }
+
+    if (!hit) {
+        int slot = (empty_idx >= 0) ? empty_idx : lru_idx;
+        hit = &dw->icon_cache[slot];
+        if (hit->layout) {
+            hit->layout->Release();
+            hit->layout = NULL;
+        }
+        float box_sz = ceilf(px) + 16.0f;
+        if (box_sz < 28.0f) box_sz = 28.0f;
+        wchar_t str[2] = {glyph, L'\0'};
+        IDWriteTextLayout *layout = NULL;
+        HRESULT hr = dw->factory->CreateTextLayout(str, 1, dw->icon_fmt, box_sz, box_sz, &layout);
+        if (FAILED(hr) || !layout) {
+            return false;
+        }
+        DWRITE_TEXT_RANGE tr = {0, 1};
+        layout->SetFontSize((FLOAT)q_px * 0.25f, tr);
+        hit->icon_id = icon_id;
+        hit->q_px = q_px;
+        hit->box_sz = box_sz;
+        hit->last_use = dw->stamp;
+        hit->layout = layout;
+    }
+
+    ID2D1DeviceContext *dc = (ID2D1DeviceContext *)d2d1_dc_void;
+    D2D1_COLOR_F cf = {
+        (FLOAT)color.r / 255.0f,
+        (FLOAT)color.g / 255.0f,
+        (FLOAT)color.b / 255.0f,
+        (FLOAT)color.a / 255.0f
+    };
+    ID2D1SolidColorBrush *br = NULL;
+    if (FAILED(dc->CreateSolidColorBrush(&cf, NULL, &br)) || !br) {
+        return false;
+    }
+
+    float cx = bounds.x + bounds.w * 0.5f;
+    float cy = bounds.y + bounds.h * 0.5f;
+    D2D1_POINT_2F origin = {cx - hit->box_sz * 0.5f, cy - hit->box_sz * 0.5f};
+    dc->DrawTextLayout(origin, hit->layout, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    br->Release();
+    return true;
 }
 
 size_t aron_dw_hit_test_point(AronDwCtx *dw, AronFontRole role, const char *utf8,
@@ -760,6 +915,32 @@ bool aron_d2d_submit_cmds(AronD2dCtx *d2d, AronDwCtx *dw, const AronCmd *cmds, s
                 aron_dw_draw_text(dw, d2d->dc, cmd->data.text.role, cmd->data.text.utf8,
                                   cmd->data.text.bounds, cmd->data.text.color,
                                   cmd->data.text.align, cmd->data.text.wrap);
+            }
+            break;
+        case ARON_CMD_ICON:
+            if (dw && aron_dw_draw_icon(dw, d2d->dc, cmd->data.icon.icon_id,
+                                        cmd->data.icon.bounds, cmd->data.icon.color)) {
+                break;
+            }
+            if (d2d->solid_brush && cmd->data.icon.color.a > 0u) {
+                AronRect ib = cmd->data.icon.bounds;
+                float cx = ib.x + ib.w * 0.5f;
+                float cy = ib.y + ib.h * 0.5f;
+                float r = ((ib.w < ib.h ? ib.w : ib.h) * 0.28f);
+                if (r < 2.5f) r = 2.5f;
+                d2d->solid_brush->SetColor(d2d_color(cmd->data.icon.color));
+                if (cmd->data.icon.icon_id == ARON__ICON_CAP_MIN) {
+                    d2d->dc->DrawLine({cx - 5.0f, cy}, {cx + 5.0f, cy}, d2d->solid_brush, 1.0f, NULL);
+                } else if (cmd->data.icon.icon_id == ARON__ICON_CAP_MAX) {
+                    D2D1_RECT_F mr = {cx - 4.5f, cy - 4.5f, cx + 4.5f, cy + 4.5f};
+                    d2d->dc->DrawRectangle(&mr, d2d->solid_brush, 1.0f, NULL);
+                } else if (cmd->data.icon.icon_id == ARON_ICON_CLOSE) {
+                    d2d->dc->DrawLine({cx - 4.2f, cy - 4.2f}, {cx + 4.2f, cy + 4.2f}, d2d->solid_brush, 1.2f, NULL);
+                    d2d->dc->DrawLine({cx - 4.2f, cy + 4.2f}, {cx + 4.2f, cy - 4.2f}, d2d->solid_brush, 1.2f, NULL);
+                } else {
+                    D2D1_ROUNDED_RECT rr = {{cx - r, cy - r, cx + r, cy + r}, r * 0.5f, r * 0.5f};
+                    d2d->dc->DrawRoundedRectangle(&rr, d2d->solid_brush, 1.2f, NULL);
+                }
             }
             break;
         case ARON_CMD_CLIP_PUSH:

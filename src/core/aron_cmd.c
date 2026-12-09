@@ -211,3 +211,17 @@ void aron_cmd_push_line(AronCmdList *list, float x1, float y1, float x2, float y
 
     (void)aron_cmdlist_push(list, &cmd);
 }
+
+void aron_cmd_push_icon(AronCmdList *list, int icon_id, AronRect bounds, AronColor color) {
+    if (list == NULL || icon_id <= 0 || color.a == 0u || bounds.w <= 0.0f || bounds.h <= 0.0f) {
+        return;
+    }
+
+    AronCmd cmd = {0};
+    cmd.type = ARON_CMD_ICON;
+    cmd.data.icon.icon_id = icon_id;
+    cmd.data.icon.bounds = bounds;
+    cmd.data.icon.color = color;
+
+    (void)aron_cmdlist_push(list, &cmd);
+}

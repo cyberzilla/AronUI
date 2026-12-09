@@ -211,8 +211,8 @@ void aron_theme_apply_backdrop(AronTheme *theme, AronBackdropMode backdrop) {
         return;
     }
     bool acrylic = (backdrop == ARON_BACKDROP_ACRYLIC);
-    uint8_t tb_a = acrylic ? 175u : 196u;
-    uint8_t sb_a = acrylic ? 150u : 185u;
+    uint8_t tb_a = acrylic ? 205u : 225u;
+    uint8_t sb_a = acrylic ? 168u : 196u;
     uint8_t card_a = acrylic ? (theme->dark ? 205u : 220u) : (theme->dark ? 225u : 238u);
     uint8_t sub_a = acrylic ? (theme->dark ? 165u : 185u) : (theme->dark ? 190u : 210u);
 

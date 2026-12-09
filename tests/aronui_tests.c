@@ -1728,6 +1728,23 @@ static void test_gallery_snapshot_light_and_dark(void) {
     TEST_CHECK(dark_144.a > 0u);
 
     aron_tester_destroy(t);
+
+    /* Narrow window (680px min width): verify Appearance controls stay strictly inside card bounds */
+    AronGalleryState nst;
+    aron_gallery_state_init(&nst);
+    nst.style_choice = (int)ARON_STYLE_OCEAN;
+    AronTester *nt = aron_tester_create(680, 540, 96u, aron_gallery_render, &nst);
+    TEST_CHECK(nt != NULL);
+    aron_set_theme_style(aron_tester_ctx(nt), ARON_STYLE_OCEAN);
+    for (int f = 0; f < 4; ++f) {
+        aron_tester_render(nt);
+    }
+    AronRect card_rc = {0}, combo_rc = {0};
+    TEST_CHECK(aron_tester_get_rect(nt, "ov_hero", &card_rc));
+    TEST_CHECK(aron_tester_get_rect(nt, "tb_combo", &combo_rc));
+    TEST_CHECK(combo_rc.x >= card_rc.x && (combo_rc.x + combo_rc.w) <= (card_rc.x + card_rc.w));
+    TEST_CHECK(aron_tester_save_png(nt, "test_artifacts/gallery_narrow.png"));
+    aron_tester_destroy(nt);
 }
 
 int main(void) {

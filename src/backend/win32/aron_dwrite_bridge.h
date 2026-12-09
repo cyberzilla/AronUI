@@ -25,6 +25,8 @@ AronVec2 aron_dw_measure_text(AronDwCtx *dw, AronFontRole role, const char *utf8
 void aron_dw_draw_text(AronDwCtx *dw, void *d2d1_dc_void, AronFontRole role,
                        const char *utf8, AronRect bounds, AronColor color,
                        int align, bool wrap);
+bool aron_dw_draw_icon(AronDwCtx *dw, void *d2d1_dc_void, int icon_id,
+                       AronRect bounds, AronColor color);
 size_t aron_dw_hit_test_point(AronDwCtx *dw, AronFontRole role, const char *utf8,
                               float max_w, bool wrap, float px, float py);
 AronRect aron_dw_hit_test_pos(AronDwCtx *dw, AronFontRole role, const char *utf8,

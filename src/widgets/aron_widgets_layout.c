@@ -59,142 +59,7 @@ void aron__push_vector_icon(AronCmdList *cmds, int icon_id, AronRect b, AronColo
     if (cmds == NULL || icon_id == (int)ARON_ICON_NONE || col.a == 0u) {
         return;
     }
-    float sz = (b.w < b.h) ? b.w : b.h;
-    if (sz <= 2.0f) return;
-    float cx = b.x + b.w * 0.5f;
-    float cy = b.y + b.h * 0.5f;
-    float u = sz / 16.0f; /* normalized 16x16 coordinate grid */
-    float sw = 1.35f * (u > 0.7f ? 1.0f : u);
-
-    AronCmdRect rc;
-    switch ((AronIcon)icon_id) {
-    case ARON_ICON_HOME: {
-        /* Crisp house roof + walls */
-        aron_cmd_push_line(cmds, cx - 5.5f * u, cy - 0.5f * u, cx, cy - 5.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx, cy - 5.5f * u, cx + 5.5f * u, cy - 0.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 4.0f * u, cy - 1.5f * u, cx - 4.0f * u, cy + 5.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx + 4.0f * u, cy - 1.5f * u, cx + 4.0f * u, cy + 5.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 4.0f * u, cy + 5.0f * u, cx + 4.0f * u, cy + 5.0f * u, sw, col);
-        break;
-    }
-    case ARON_ICON_SLIDERS: {
-        /* 3 equal horizontal tracks with crisp slider thumbs */
-        float ys[3] = {-4.0f, 0.0f, 4.0f};
-        float ks[3] = {-1.8f, 2.2f, -0.5f};
-        for (int i = 0; i < 3; ++i) {
-            float y = cy + ys[i] * u;
-            aron_cmd_push_line(cmds, cx - 5.5f * u, y, cx + 5.5f * u, y, 1.15f, col);
-            memset(&rc, 0, sizeof(rc));
-            rc.bounds = (AronRect){cx + (ks[i] - 1.5f) * u, y - 1.5f * u, 3.0f * u, 3.0f * u};
-            rc.radius = 1.5f * u;
-            rc.color = col;
-            aron_cmd_push_rect(cmds, &rc);
-        }
-        break;
-    }
-    case ARON_ICON_LAYERS: {
-        /* Stacked diamond/cards */
-        aron_cmd_push_line(cmds, cx, cy - 5.0f * u, cx + 5.5f * u, cy - 2.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx + 5.5f * u, cy - 2.0f * u, cx, cy + 1.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx, cy + 1.0f * u, cx - 5.5f * u, cy - 2.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 5.5f * u, cy - 2.0f * u, cx, cy - 5.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 5.5f * u, cy + 1.5f * u, cx, cy + 4.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx, cy + 4.5f * u, cx + 5.5f * u, cy + 1.5f * u, sw, col);
-        break;
-    }
-    case ARON_ICON_SUN: {
-        memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){cx - 2.8f * u, cy - 2.8f * u, 5.6f * u, 5.6f * u};
-        rc.radius = 2.8f * u;
-        rc.border_color = col;
-        rc.border_width = 1.25f;
-        aron_cmd_push_rect(cmds, &rc);
-        aron_cmd_push_line(cmds, cx, cy - 6.0f * u, cx, cy - 4.4f * u, 1.25f, col);
-        aron_cmd_push_line(cmds, cx, cy + 4.4f * u, cx, cy + 6.0f * u, 1.25f, col);
-        aron_cmd_push_line(cmds, cx - 6.0f * u, cy, cx - 4.4f * u, cy, 1.25f, col);
-        aron_cmd_push_line(cmds, cx + 4.4f * u, cy, cx + 6.0f * u, cy, 1.25f, col);
-        break;
-    }
-    case ARON_ICON_MOON: {
-        /* Crescent arc */
-        aron_cmd_push_line(cmds, cx + 0.5f * u, cy - 5.0f * u, cx - 3.5f * u, cy - 3.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 3.5f * u, cy - 3.0f * u, cx - 4.5f * u, cy + 1.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 4.5f * u, cy + 1.0f * u, cx - 2.0f * u, cy + 4.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 2.0f * u, cy + 4.5f * u, cx + 2.5f * u, cy + 4.8f * u, sw, col);
-        aron_cmd_push_line(cmds, cx + 2.5f * u, cy + 4.8f * u, cx + 5.0f * u, cy + 2.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx + 0.5f * u, cy - 5.0f * u, cx - 0.5f * u, cy - 1.0f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 0.5f * u, cy - 1.0f * u, cx + 1.8f * u, cy + 2.2f * u, sw, col);
-        aron_cmd_push_line(cmds, cx + 1.8f * u, cy + 2.2f * u, cx + 5.0f * u, cy + 2.5f * u, sw, col);
-        break;
-    }
-    case ARON_ICON_PALETTE: {
-        memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){cx - 5.0f * u, cy - 5.0f * u, 10.0f * u, 10.0f * u};
-        rc.radius = 5.0f * u;
-        rc.border_color = col;
-        rc.border_width = 1.25f;
-        aron_cmd_push_rect(cmds, &rc);
-        float dx[3] = {-2.0f, 1.5f, 0.0f};
-        float dy[3] = {-1.2f, -1.5f, 2.0f};
-        for (int i = 0; i < 3; ++i) {
-            memset(&rc, 0, sizeof(rc));
-            rc.bounds = (AronRect){cx + dx[i] * u - 1.0f, cy + dy[i] * u - 1.0f, 2.0f, 2.0f};
-            rc.radius = 1.0f;
-            rc.color = col;
-            aron_cmd_push_rect(cmds, &rc);
-        }
-        break;
-    }
-    case ARON_ICON_COPY: {
-        memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){cx - 2.0f * u, cy - 2.0f * u, 6.5f * u, 7.5f * u};
-        rc.radius = 1.2f;
-        rc.border_color = col;
-        rc.border_width = 1.2f;
-        aron_cmd_push_rect(cmds, &rc);
-        aron_cmd_push_line(cmds, cx - 4.5f * u, cy + 3.0f * u, cx - 4.5f * u, cy - 4.5f * u, 1.2f, col);
-        aron_cmd_push_line(cmds, cx - 4.5f * u, cy - 4.5f * u, cx + 2.0f * u, cy - 4.5f * u, 1.2f, col);
-        break;
-    }
-    case ARON_ICON_FOLDER: {
-        memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){cx - 5.5f * u, cy - 2.5f * u, 11.0f * u, 7.5f * u};
-        rc.radius = 1.5f;
-        rc.border_color = col;
-        rc.border_width = 1.2f;
-        aron_cmd_push_rect(cmds, &rc);
-        aron_cmd_push_line(cmds, cx - 5.0f * u, cy - 2.5f * u, cx - 4.0f * u, cy - 4.5f * u, 1.2f, col);
-        aron_cmd_push_line(cmds, cx - 4.0f * u, cy - 4.5f * u, cx - 0.5f * u, cy - 4.5f * u, 1.2f, col);
-        aron_cmd_push_line(cmds, cx - 0.5f * u, cy - 4.5f * u, cx + 0.5f * u, cy - 2.5f * u, 1.2f, col);
-        break;
-    }
-    case ARON_ICON_SPARKLES: {
-        aron_cmd_push_line(cmds, cx, cy - 5.5f * u, cx, cy + 5.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 5.5f * u, cy, cx + 5.5f * u, cy, sw, col);
-        aron_cmd_push_line(cmds, cx - 2.8f * u, cy - 2.8f * u, cx + 2.8f * u, cy + 2.8f * u, 1.1f, col);
-        aron_cmd_push_line(cmds, cx - 2.8f * u, cy + 2.8f * u, cx + 2.8f * u, cy - 2.8f * u, 1.1f, col);
-        break;
-    }
-    case ARON_ICON_INFO:
-        aron_cmd_push_line(cmds, cx, cy - 3.6f * u, cx, cy - 2.9f * u, 1.9f, col);
-        aron_cmd_push_line(cmds, cx, cy - 0.5f * u, cx, cy + 3.8f * u, 1.6f, col);
-        break;
-    case ARON_ICON_CHECK:
-        aron_cmd_push_line(cmds, cx - 3.6f * u, cy + 0.2f * u, cx - 1.0f * u, cy + 2.8f * u, 1.6f, col);
-        aron_cmd_push_line(cmds, cx - 1.0f * u, cy + 2.8f * u, cx + 3.8f * u, cy - 2.6f * u, 1.6f, col);
-        break;
-    case ARON_ICON_WARN:
-        aron_cmd_push_line(cmds, cx, cy - 3.6f * u, cx, cy + 0.8f * u, 1.6f, col);
-        aron_cmd_push_line(cmds, cx, cy + 3.1f * u, cx, cy + 3.7f * u, 1.9f, col);
-        break;
-    case ARON_ICON_ERROR:
-    case ARON_ICON_CLOSE:
-        aron_cmd_push_line(cmds, cx - 3.5f * u, cy - 3.5f * u, cx + 3.5f * u, cy + 3.5f * u, sw, col);
-        aron_cmd_push_line(cmds, cx - 3.5f * u, cy + 3.5f * u, cx + 3.5f * u, cy - 3.5f * u, sw, col);
-        break;
-    default:
-        break;
-    }
+    aron_cmd_push_icon(cmds, icon_id, b, col);
 }
 
 static void aron__paint_icon_node(AronCtx *ui, const AronLayoutNode *node,
@@ -269,43 +134,10 @@ static void aron__paint_caption_glyph(AronCtx *ui, const AronLayoutNode *node,
     if (node == NULL || cmds == NULL || p == NULL) {
         return;
     }
-    AronRect b = node->bounds;
-    float cx = b.x + b.w * 0.5f;
-    float cy = b.y + b.h * 0.5f;
-
-    if (p->kind == 0) {
-        /* Crisp 1px Minimize hairline */
-        aron_cmd_push_line(cmds, cx - 5.0f, cy, cx + 5.0f, cy, 1.0f, p->fg);
-    } else if (p->kind == 1) {
-        if (!p->maximized) {
-            /* Sharp mitered 9x9 Maximize rectangle outline */
-            AronCmdRect mr;
-            memset(&mr, 0, sizeof(mr));
-            mr.bounds = (AronRect){cx - 4.5f, cy - 4.5f, 9.0f, 9.0f};
-            mr.radius = 0.0f;
-            mr.border_color = p->fg;
-            mr.border_width = 1.0f;
-            aron_cmd_push_rect(cmds, &mr);
-        } else {
-            /* Sharp Restore icon: back top/right offset frame + front mitered box */
-            float bx0 = cx - 2.0f, by0 = cy - 4.5f, bx1 = cx + 4.5f, by1 = cy + 2.0f;
-            aron_cmd_push_line(cmds, bx0, by0, bx1, by0, 1.0f, p->fg);
-            aron_cmd_push_line(cmds, bx1, by0, bx1, by1, 1.0f, p->fg);
-
-            AronCmdRect fr;
-            memset(&fr, 0, sizeof(fr));
-            fr.bounds = (AronRect){cx - 4.5f, cy - 2.0f, 7.0f, 7.0f};
-            fr.radius = 0.0f;
-            fr.border_color = p->fg;
-            fr.border_width = 1.0f;
-            aron_cmd_push_rect(cmds, &fr);
-        }
-    } else {
-        /* Symmetrical razor-sharp 8.5x8.5 Close X strokes */
-        float r = 4.25f;
-        aron_cmd_push_line(cmds, cx - r, cy - r, cx + r, cy + r, 1.15f, p->fg);
-        aron_cmd_push_line(cmds, cx - r, cy + r, cx + r, cy - r, 1.15f, p->fg);
-    }
+    int glyph = (int)ARON_ICON_CLOSE;
+    if (p->kind == 0) glyph = (int)ARON__ICON_CAP_MIN;
+    else if (p->kind == 1) glyph = (int)(p->maximized ? ARON__ICON_CAP_REST : ARON__ICON_CAP_MAX);
+    aron_cmd_push_icon(cmds, glyph, node->bounds, p->fg);
 }
 
 static void aron__paint_status_banner(AronCtx *ui, const AronLayoutNode *node,
@@ -331,11 +163,20 @@ static void aron__paint_status_glyph(AronCtx *ui, const AronLayoutNode *node,
     if (node == NULL || cmds == NULL || p == NULL) {
         return;
     }
-    AronIcon icon = ARON_ICON_INFO;
-    if (p->kind == 1) icon = ARON_ICON_CHECK;
-    else if (p->kind == 2) icon = ARON_ICON_WARN;
-    else if (p->kind == 3) icon = ARON_ICON_CLOSE;
-    aron__push_vector_icon(cmds, (int)icon, node->bounds, p->fg);
+    AronRect b = node->bounds;
+    float cx = b.x + b.w * 0.5f;
+    float cy = b.y + b.h * 0.5f;
+    if (p->kind == 1) {
+        aron_cmd_push_icon(cmds, ARON_ICON_CHECK, (AronRect){cx - 5.5f, cy - 5.5f, 11.0f, 11.0f}, p->fg);
+    } else if (p->kind == 3) {
+        aron_cmd_push_icon(cmds, ARON_ICON_CLOSE, (AronRect){cx - 5.0f, cy - 5.0f, 10.0f, 10.0f}, p->fg);
+    } else if (p->kind == 2) {
+        aron_cmd_push_line(cmds, cx, cy - 4.0f, cx, cy + 0.5f, 1.8f, p->fg);
+        aron_cmd_push_line(cmds, cx, cy + 2.8f, cx, cy + 3.6f, 2.0f, p->fg);
+    } else {
+        aron_cmd_push_line(cmds, cx, cy - 3.6f, cx, cy - 2.8f, 2.0f, p->fg);
+        aron_cmd_push_line(cmds, cx, cy - 0.5f, cx, cy + 4.0f, 1.8f, p->fg);
+    }
 }
 
 static void aron__paint_progress(AronCtx *ui, const AronLayoutNode *node,
@@ -387,10 +228,10 @@ static void aron__paint_tab_strip(AronCtx *ui, const AronLayoutNode *node,
         float y = b.y + b.h - 0.5f;
         aron_cmd_push_line(cmds, b.x, y, b.x + b.w, y, 1.0f, p->line_color);
     }
-    if (p->has_ind && p->ind_w > 2.0f) {
+    if (p->has_ind && p->ind_w > 6.0f) {
         AronCmdRect rc;
         memset(&rc, 0, sizeof(rc));
-        rc.bounds = (AronRect){b.x + p->ind_x, b.y + b.h - 2.5f, p->ind_w, 2.5f};
+        rc.bounds = (AronRect){b.x + p->ind_x + 2.0f, b.y + b.h - 2.5f, p->ind_w - 4.0f, 2.5f};
         rc.radius = 1.25f;
         rc.color = p->indicator;
         aron_cmd_push_rect(cmds, &rc);
@@ -513,13 +354,12 @@ void aron_titlebar_begin_cfg(AronCtx *ui, const char *title, const AronTitleBarC
             .height = ARON_FIXED(mark_sz),
             .justify = ARON_JUSTIFY_CENTER,
             .align = ARON_ALIGN_CENTER,
-            .radius = 4.0f,
+            .radius = 5.0f,
             .bg = mark_bg,
             .border = mark_border,
             .border_width = 1.0f
         });
-        aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, "__tb_mark_t"),
-                                  ARON_FONT_CAPTION, "A", mark_fg, ARON_TEXT_ALIGN_CENTER, false, NULL);
+        aron_icon(ui, ARON_ICON_LAYERS, (cfg.kind == ARON_TITLEBAR_COMPACT) ? 11.0f : 13.0f, mark_fg);
         aron_layout_end_node(ui->active_tree);
     }
 
@@ -694,6 +534,7 @@ static void aron__card_open_impl(AronCtx *ui, const char *id, bool has_accent, A
     cfg.border_width = 1.0f;
     cfg.radius = th->radius_md;
     cfg.shadow = !th->dark;
+    cfg.clip = true;
 
     if (opt_cfg != NULL) {
         cfg = *opt_cfg;
@@ -1222,6 +1063,10 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
         AronColor hov_fill = aron_color_lerp(
             aron_rgba(th->layer_card.r, th->layer_card.g, th->layer_card.b, 0u),
             th->layer_card, ht * 0.6f);
+        AronColor tab_border = show_ring
+            ? th->border_focus
+            : (is_sel ? th->border_control : (ht > 0.1f ? th->border_card : (AronColor){0}));
+        float tab_bw = (show_ring || is_sel || ht > 0.1f) ? 1.0f : 0.0f;
 
         aron_layout_begin_node(ui->active_tree, tid, &(AronBoxCfg){
             .id = lbl[0] ? lbl : NULL,
@@ -1232,8 +1077,8 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
             .padding = ARON_PAD_XY(14.0f, 8.0f),
             .radius = th->radius_sm,
             .bg = is_sel ? th->layer_card : hov_fill,
-            .border = show_ring ? th->border_focus : (AronColor){0},
-            .border_width = show_ring ? 1.0f : 0.0f
+            .border = tab_border,
+            .border_width = tab_bw
         });
 
         AronColor txt_col = is_sel ? th->accent
@@ -1265,7 +1110,7 @@ bool aron_tabs(AronCtx *ui, const char *id, const char **labels, int count, int 
         AronTabStripPaint *sp = (AronTabStripPaint *)aron_arena_alloc(
             &ui->frame_arena, sizeof(AronTabStripPaint), _Alignof(AronTabStripPaint));
         if (sp != NULL) {
-            sp->line_color = th->divider;
+            sp->line_color = th->border_control;
             sp->indicator = th->accent;
             sp->ind_x = ind_x;
             sp->ind_w = ind_w;

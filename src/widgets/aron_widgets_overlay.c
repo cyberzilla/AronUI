@@ -66,16 +66,8 @@ static void aron__paint_chevron(AronCtx *ui, const AronLayoutNode *node,
     if (node == NULL || cmds == NULL || p == NULL) {
         return;
     }
-    AronRect b = node->bounds;
-    float cx = b.x + b.w * 0.5f;
-    float cy = b.y + b.h * 0.5f;
-    if (p->open) {
-        aron_cmd_push_line(cmds, cx - 3.5f, cy + 1.5f, cx, cy - 2.0f, 1.4f, p->color);
-        aron_cmd_push_line(cmds, cx, cy - 2.0f, cx + 3.5f, cy + 1.5f, 1.4f, p->color);
-    } else {
-        aron_cmd_push_line(cmds, cx - 3.5f, cy - 1.5f, cx, cy + 2.0f, 1.4f, p->color);
-        aron_cmd_push_line(cmds, cx, cy + 2.0f, cx + 3.5f, cy - 1.5f, 1.4f, p->color);
-    }
+    aron_cmd_push_icon(cmds, p->open ? ARON__ICON_CHEV_UP : ARON__ICON_CHEV_DOWN,
+                       node->bounds, p->color);
 }
 
 static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *st, bool is_new,
@@ -379,10 +371,12 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
         .radius = th->btn_radius,
         .bg = hovered ? th->control_hover : th->layer_card,
         .border = (show_ring || is_open) ? th->border_focus : th->border_control,
-        .border_width = 1.0f
+        .border_width = 1.0f,
+        .clip = true
     });
     aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY,
-                              preview, th->text_primary, ARON_TEXT_ALIGN_LEFT, false, NULL);
+                              preview, th->text_primary, ARON_TEXT_ALIGN_LEFT, false,
+                              &(AronBoxCfg){.width = ARON_GROW(1.0f)});
     AronLayoutNode *chev = aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, NULL), &(AronBoxCfg){
         .width = ARON_FIXED(16.0f),
         .height = ARON_FIXED(16.0f)
