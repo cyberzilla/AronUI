@@ -419,6 +419,9 @@ static bool aron__bk_set_backdrop(AronBackend *b, AronBackdropMode backdrop) {
 
 static bool aron__bk_begin_frame(AronBackend *b, AronColor clear_color) {
     if (!b || !b->d2d) return false;
+    if (!b->is_headless && !aron__bk_bind_swapchain_surface(b)) {
+        return false;
+    }
     bool transparent = (b->effective_backdrop != ARON_BACKDROP_SOLID) && (clear_color.a == 0u);
     if (b->effective_backdrop == ARON_BACKDROP_SOLID && !b->is_headless) {
         clear_color.a = 255u;
@@ -445,6 +448,8 @@ static bool aron__bk_end_frame(AronBackend *b) {
         return true;
     }
 
+    /* DXGI flip model requires unbinding buffer 0 before Present to avoid stale/alternating buffer reads */
+    aron_d2d_release_target(b->d2d);
     if (!b->swap_chain) return false;
     HRESULT hr = IDXGISwapChain1_Present(b->swap_chain, 1, 0);
     if (hr == (HRESULT)DXGI_ERROR_DEVICE_REMOVED || hr == (HRESULT)DXGI_ERROR_DEVICE_RESET) {

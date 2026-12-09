@@ -38,10 +38,19 @@ static void aron__ctx_sync_theme(AronCtx *ui) {
     }
 
     if (ui->plat_ops != NULL && ui->plat_win != NULL && ui->plat_ops->sync_dwm_chrome != NULL) {
-        AronBackdropMode effective = ui->plat_ops->sync_dwm_chrome(ui->plat_win, dark, ui->backdrop);
-        ui->backdrop = effective;
-        if (ui->bk_ops != NULL && ui->bk != NULL && ui->bk_ops->set_backdrop != NULL) {
-            (void)ui->bk_ops->set_backdrop(ui->bk, effective);
+        if (ui->backdrop == ARON_BACKDROP_SOLID && ui->in_frame && ui->bk != NULL) {
+            /* Defer turning off OS Mica/Acrylic until after the new opaque Solid frame is presented */
+            ui->deferred_dwm_sync = true;
+            if (ui->bk_ops != NULL && ui->bk_ops->set_backdrop != NULL) {
+                (void)ui->bk_ops->set_backdrop(ui->bk, ARON_BACKDROP_SOLID);
+            }
+        } else {
+            AronBackdropMode effective = ui->plat_ops->sync_dwm_chrome(ui->plat_win, dark, ui->backdrop);
+            ui->backdrop = effective;
+            ui->deferred_dwm_sync = false;
+            if (ui->bk_ops != NULL && ui->bk != NULL && ui->bk_ops->set_backdrop != NULL) {
+                (void)ui->bk_ops->set_backdrop(ui->bk, effective);
+            }
         }
     }
     aron_theme_apply_backdrop(&ui->theme, ui->backdrop);
@@ -310,6 +319,12 @@ static void aron__ctx_run_frame(AronCtx *ui, bool render_backend) {
         if (ui->bk_ops->begin_frame(ui->bk, clear_col)) {
             (void)ui->bk_ops->submit_cmds(ui->bk, cmds.items, cmds.count);
             (void)ui->bk_ops->end_frame(ui->bk);
+        }
+        if (ui->deferred_dwm_sync) {
+            ui->deferred_dwm_sync = false;
+            if (ui->plat_ops != NULL && ui->plat_win != NULL && ui->plat_ops->sync_dwm_chrome != NULL) {
+                (void)ui->plat_ops->sync_dwm_chrome(ui->plat_win, ui->theme.dark, ui->backdrop);
+            }
         }
     }
 
@@ -872,7 +887,7 @@ int aron_window_run(AronWindow *win) {
         if (!ui->plat_ops->pump_events(ui->plat_win, &quit) || quit) {
             break;
         }
-        if (ui->needs_paint || ui->needs_relayout || ui->active_animations) {
+        if (ui->needs_paint || ui->needs_relayout) {
             aron__ctx_run_frame(ui, true);
         } else {
             ui->plat_ops->wait_message(ui->plat_win);
@@ -899,8 +914,12 @@ int aron_run(const AronAppConfig *cfg) {
 
 void aron_invalidate(AronCtx *ui) {
     if (ui != NULL) {
-        ui->needs_paint = true;
-        ui->needs_relayout = true;
+        if (ui->in_frame) {
+            ui->active_animations = true;
+        } else {
+            ui->needs_paint = true;
+            ui->needs_relayout = true;
+        }
     }
 }
 

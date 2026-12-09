@@ -387,8 +387,11 @@ static AronBackdropMode aron__win32_sync_dwm_chrome(AronPlatformWindow *win, boo
         } else {
             (void)aron__win32_set_accent_blur(win->hwnd, dark, ARON_BACKDROP_SOLID);
         }
-        MARGINS m = {0, 0, 0, 0};
-        (void)DwmExtendFrameIntoClientArea(win->hwnd, &m);
+        /* Keep extended frame margins intact on custom-titlebar DirectComposition windows to prevent margin flicker */
+        if (!win->custom_titlebar) {
+            MARGINS m = {0, 0, 0, 0};
+            (void)DwmExtendFrameIntoClientArea(win->hwnd, &m);
+        }
     }
 
     if (IsWindowVisible(win->hwnd)) {

@@ -203,18 +203,6 @@ void aron_gallery_render(AronCtx *ui, void *user_data) {
     st->style_choice = (int)aron_get_theme_style(ui);
     st->backdrop_choice = (int)aron_get_backdrop(ui);
 
-    if (st->nav_page != st->last_nav_page) {
-        st->last_nav_page = st->nav_page;
-        st->page_anim_t = 0.0f;
-    }
-    if (st->page_anim_t < 1.0f) {
-        st->page_anim_t += 0.14f;
-        if (st->page_anim_t > 1.0f) st->page_anim_t = 1.0f;
-        else aron_invalidate(ui);
-    }
-    float ease = 1.0f - (1.0f - st->page_anim_t) * (1.0f - st->page_anim_t) * (1.0f - st->page_anim_t);
-    float slide_y = (1.0f - ease) * 10.0f;
-
     AronTitleBarKind tb_kind = (AronTitleBarKind)st->titlebar_choice;
     aron_titlebar_begin_cfg(ui, "AronUI", &(AronTitleBarCfg){
         .kind = tb_kind,
@@ -249,6 +237,18 @@ void aron_gallery_render(AronCtx *ui, void *user_data) {
             aron_label(ui, "C11 / Direct2D / Static /MT", ARON_FONT_CAPTION, (AronColor){0});
         }
         aron_nav_end(ui);
+
+        if (st->nav_page != st->last_nav_page) {
+            st->last_nav_page = st->nav_page;
+            st->page_anim_t = 0.0f;
+        }
+        if (st->page_anim_t < 1.0f) {
+            st->page_anim_t += 0.16f;
+            if (st->page_anim_t > 1.0f) st->page_anim_t = 1.0f;
+            else aron_invalidate(ui);
+        }
+        float ease = 1.0f - (1.0f - st->page_anim_t) * (1.0f - st->page_anim_t) * (1.0f - st->page_anim_t);
+        float slide_y = (1.0f - ease) * 8.0f;
 
         aron_scroll_begin(ui, "gal_main_scroll", 0.0f, 0.0f);
         ARON_COL(ui, &(AronBoxCfg){
