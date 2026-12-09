@@ -23,6 +23,8 @@ add_library(aronui STATIC
     src/core/aron_theme.c
     src/core/aron_anim.c
     src/core/aron_cmd.c
+    src/core/aron_state.c
+    src/core/aron_layout.c
 )
 
 target_include_directories(aronui

@@ -3,6 +3,7 @@
 
 #include "aronui/aron_types.h"
 #include "aronui/aron_theme.h"
+#include "aronui/aron_layout.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -50,9 +51,9 @@ float aron_anim_step(float cur, float target, float speed, float dt_sec, bool *a
 typedef AronVec2 (*AronMeasureTextFn)(void *ctx, AronFontRole role, const char *utf8, float max_w, bool wrap);
 
 typedef enum {
-    ARON_ALIGN_LEFT   = 0,
-    ARON_ALIGN_CENTER = 1,
-    ARON_ALIGN_RIGHT  = 2
+    ARON_TEXT_ALIGN_LEFT   = 0,
+    ARON_TEXT_ALIGN_CENTER = 1,
+    ARON_TEXT_ALIGN_RIGHT  = 2
 } AronTextAlign;
 
 /* ---- Draw command list ---- */
@@ -279,6 +280,116 @@ typedef struct AronPlatformOps {
     void (*close_window)(AronPlatformWindow *win);
     bool (*is_maximized)(AronPlatformWindow *win);
 } AronPlatformOps;
+
+/* ---- Retained widget state store ---- */
+
+typedef struct AronWidgetState {
+    AronId id;
+    uint64_t last_frame;
+    float hover_t;
+    float press_t;
+    float focus_t;
+    float val_t;
+    float open_t;
+    float scroll_x;
+    float scroll_y;
+    size_t caret;
+    size_t sel_anchor;
+    float text_scroll_x;
+    AronRect prev_bounds;
+    AronVec2 prev_content;
+    bool scroll_drag;
+    float drag_offset;
+} AronWidgetState;
+
+typedef enum {
+    ARON_STATE_SLOT_EMPTY = 0,
+    ARON_STATE_SLOT_OCCUPIED = 1,
+    ARON_STATE_SLOT_TOMBSTONE = 2
+} AronStateSlotTag;
+
+typedef struct AronStateSlot {
+    AronStateSlotTag tag;
+    AronWidgetState state;
+} AronStateSlot;
+
+typedef struct AronStateStore {
+    AronStateSlot *slots;
+    size_t cap;
+    size_t count;
+    size_t tombstones;
+} AronStateStore;
+
+void aron_state_store_init(AronStateStore *store, size_t initial_cap);
+void aron_state_store_destroy(AronStateStore *store);
+AronWidgetState *aron_state_get(AronStateStore *store, AronId id, uint64_t frame_idx, bool *is_new);
+AronWidgetState *aron_state_find(AronStateStore *store, AronId id);
+void aron_state_gc(AronStateStore *store, uint64_t current_frame, uint64_t max_age);
+
+/* ---- Two-pass flexbox layout engine ---- */
+
+typedef struct AronLayoutNode {
+    AronId id;
+    AronBoxCfg cfg;
+    const char *id_str;
+
+    bool is_text;
+    const char *text;
+    AronFontRole font_role;
+    int text_align;
+    bool text_wrap;
+    AronColor text_color;
+
+    AronVec2 intrinsic_size;
+
+    float scroll_x;
+    float scroll_y;
+
+    AronRect bounds;
+    float content_width;
+    float content_height;
+
+    float fit_w;
+    float fit_h;
+    AronVec2 measured_unwrapped;
+    float scratch_main;
+    float scratch_weight;
+    bool scratch_frozen;
+    int scratch_clamp_dir;
+
+    struct AronLayoutNode *parent;
+    struct AronLayoutNode *first_child;
+    struct AronLayoutNode *last_child;
+    struct AronLayoutNode *next_sibling;
+    struct AronLayoutNode *next_all;
+    size_t child_count;
+} AronLayoutNode;
+
+typedef struct AronLayoutTree {
+    AronArena *arena;
+    AronStateStore *state_store;
+    AronLayoutNode *root;
+    AronLayoutNode *current;
+    AronLayoutNode *nodes_head;
+    AronLayoutNode *nodes_tail;
+    size_t node_count;
+} AronLayoutTree;
+
+void aron_layout_tree_init(AronLayoutTree *tree, AronArena *arena);
+void aron_layout_tree_set_state_store(AronLayoutTree *tree, AronStateStore *store);
+AronLayoutNode *aron_layout_begin_node(AronLayoutTree *tree, AronId id, const AronBoxCfg *cfg);
+AronLayoutNode *aron_layout_add_text_node(AronLayoutTree *tree, AronId id, AronFontRole role,
+                                          const char *utf8, AronColor color, int align,
+                                          bool wrap, const AronBoxCfg *opt_cfg);
+void aron_layout_end_node(AronLayoutTree *tree);
+void aron_layout_solve(AronLayoutTree *tree, float root_w, float root_h,
+                       AronMeasureTextFn measure_fn, void *measure_ctx);
+void aron_layout_solve_at(AronLayoutTree *tree, float root_x, float root_y,
+                          float root_w, float root_h,
+                          AronMeasureTextFn measure_fn, void *measure_ctx);
+AronLayoutNode *aron_layout_find_node(const AronLayoutTree *tree, AronId id);
+AronLayoutNode *aron_layout_find_node_by_str(const AronLayoutTree *tree, const char *id_str);
+bool aron_layout_get_rect(const AronLayoutTree *tree, AronId id, AronRect *out_rect);
 
 #ifdef __cplusplus
 }

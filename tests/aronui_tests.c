@@ -1,5 +1,6 @@
 #include "aronui/aron_types.h"
 #include "aronui/aron_theme.h"
+#include "aronui/aron_layout.h"
 #include "core/aron_internal.h"
 
 #include <math.h>
@@ -304,7 +305,7 @@ static void test_theme_anim_and_cmdlist(void) {
     char stack_txt[32] = "Base Label";
     aron_cmd_push_text(&base_list, ARON_FONT_BODY, stack_txt,
                        (AronRect){10.0f, 10.0f, 120.0f, 24.0f},
-                       light.text_primary, ARON_ALIGN_LEFT, false);
+                       light.text_primary, ARON_TEXT_ALIGN_LEFT, false);
     memset(stack_txt, 'X', sizeof(stack_txt) - 1u);
     aron_cmd_pop_clip(&base_list);
 
@@ -317,7 +318,7 @@ static void test_theme_anim_and_cmdlist(void) {
     });
     aron_cmd_push_text(&overlay_list, ARON_FONT_TITLE, "Overlay Menu",
                        (AronRect){24.0f, 24.0f, 150.0f, 30.0f},
-                       light.text_primary, ARON_ALIGN_CENTER, true);
+                       light.text_primary, ARON_TEXT_ALIGN_CENTER, true);
 
     TEST_CHECK(aron_cmdlist_append(&base_list, &overlay_list));
     aron_arena_destroy(&overlay_arena);
@@ -358,7 +359,7 @@ static void test_theme_anim_and_cmdlist(void) {
     TEST_CHECK(base_list.count == 0u);
     aron_cmd_push_text(&base_list, ARON_FONT_MONO, NULL,
                        (AronRect){0.0f, 0.0f, 50.0f, 20.0f},
-                       dark.text_primary, ARON_ALIGN_RIGHT, false);
+                       dark.text_primary, ARON_TEXT_ALIGN_RIGHT, false);
     TEST_CHECK(base_list.count == 1u);
     TEST_CHECK(strcmp(base_list.items[0].data.text.utf8, "") == 0);
 
@@ -373,10 +374,497 @@ static void test_theme_anim_and_cmdlist(void) {
     aron_arena_destroy(&base_arena);
 }
 
+static AronVec2 test_mock_measure_text(void *ctx, AronFontRole role, const char *utf8,
+                                       float max_w, bool wrap) {
+    (void)ctx;
+    (void)role;
+    if (utf8 == NULL || utf8[0] == '\0') {
+        return (AronVec2){0.0f, 20.0f};
+    }
+    const float char_w = 10.0f;
+    const float line_h = 20.0f;
+    float total_w = (float)strlen(utf8) * char_w;
+    if (!wrap || !(max_w > 0.0f) || total_w <= max_w) {
+        return (AronVec2){total_w, line_h};
+    }
+    int chars_per_line = (int)(max_w / char_w);
+    if (chars_per_line < 1) {
+        chars_per_line = 1;
+    }
+    size_t len = strlen(utf8);
+    size_t lines = (len + (size_t)chars_per_line - 1u) / (size_t)chars_per_line;
+    return (AronVec2){(float)chars_per_line * char_w, (float)lines * line_h};
+}
+
+static bool test_near_f(float a, float b, float eps) {
+    return fabsf(a - b) <= eps;
+}
+
+static void test_state_gc_and_flexbox_layout(void) {
+    /* 1. Retained state store + GC + tombstone/resize resilience */
+    AronStateStore store;
+    aron_state_store_init(&store, 0);
+
+    AronId id_a = aron_hash_cstr(0, "btn_a");
+    AronId id_b = aron_hash_cstr(0, "btn_b");
+    AronId id_zero = 0u;
+
+    bool is_new = false;
+    AronWidgetState *sa = aron_state_get(&store, id_a, 1u, &is_new);
+    TEST_CHECK(sa != NULL && is_new == true);
+    TEST_CHECK(sa->id == id_a && sa->last_frame == 1u);
+    sa->hover_t = 0.65f;
+    sa->prev_bounds = (AronRect){10.0f, 20.0f, 100.0f, 32.0f};
+
+    AronWidgetState *sb = aron_state_get(&store, id_b, 1u, &is_new);
+    TEST_CHECK(sb != NULL && is_new == true);
+    sb->hover_t = 0.25f;
+
+    AronWidgetState *sz = aron_state_get(&store, id_zero, 1u, &is_new);
+    TEST_CHECK(sz != NULL && is_new == true);
+    sz->val_t = 0.5f;
+
+    /* Frame 2: id_a seen again, retains hover_t & prev_bounds; id_b unseen */
+    AronWidgetState *sa2 = aron_state_get(&store, id_a, 2u, &is_new);
+    TEST_CHECK(sa2 != NULL && is_new == false);
+    TEST_CHECK(sa2->last_frame == 2u);
+    TEST_CHECK(test_near_f(sa2->hover_t, 0.65f, 1e-5f));
+    TEST_CHECK(sa2->prev_bounds.x == 10.0f && sa2->prev_bounds.w == 100.0f);
+
+    /* aron_state_find does not mutate last_frame */
+    AronWidgetState *sb_find = aron_state_find(&store, id_b);
+    TEST_CHECK(sb_find != NULL && sb_find->last_frame == 1u);
+    TEST_CHECK(aron_state_find(&store, aron_hash_cstr(0, "missing")) == NULL);
+
+    /* Frame 4 (max_age = 2): id_b (last=1, age=3 > 2) pruned; id_a (last=2, age=2 <= 2) kept */
+    aron_state_gc(&store, 4u, 2u);
+    TEST_CHECK(aron_state_find(&store, id_b) == NULL);
+    TEST_CHECK(aron_state_find(&store, id_zero) == NULL);
+    TEST_CHECK(aron_state_find(&store, id_a) != NULL);
+
+    /* Frame 5 (max_age = 2): id_a (last=2, age=3 > 2) is now pruned */
+    aron_state_gc(&store, 5u, 2u);
+    TEST_CHECK(aron_state_find(&store, id_a) == NULL);
+
+    /* Tombstone churn + rehash stress test across 10 cycles */
+    AronId survivor_id = aron_hash_cstr(0, "survivor");
+    for (uint64_t cycle = 10u; cycle < 20u; ++cycle) {
+        AronWidgetState *surv = aron_state_get(&store, survivor_id, cycle * 5u, &is_new);
+        TEST_CHECK(surv != NULL);
+        if (cycle == 10u) {
+            TEST_CHECK(is_new == true);
+            surv->focus_t = 0.9f;
+        } else {
+            TEST_CHECK(is_new == false);
+            TEST_CHECK(test_near_f(surv->focus_t, 0.9f, 1e-5f));
+        }
+        for (int k = 0; k < 40; ++k) {
+            char key[32];
+            snprintf(key, sizeof(key), "ephemeral_%llu_%d", (unsigned long long)cycle, k);
+            AronWidgetState *tmp = aron_state_get(&store, aron_hash_cstr(0, key), cycle * 5u, NULL);
+            TEST_CHECK(tmp != NULL);
+            tmp->press_t = 1.0f;
+        }
+        TEST_CHECK(aron_state_get(&store, survivor_id, cycle * 5u + 2u, &is_new) != NULL && is_new == false);
+        aron_state_gc(&store, cycle * 5u + 3u, 2u);
+        TEST_CHECK(aron_state_find(&store, survivor_id) != NULL);
+    }
+    aron_state_gc(&store, 1000u, 2u);
+    TEST_CHECK(aron_state_find(&store, survivor_id) == NULL);
+    TEST_CHECK(store.count == 0u);
+    aron_state_store_destroy(&store);
+    aron_state_store_destroy(&store);
+
+    /* 2. Flexbox row: FIXED(400), padding=PAD(10), gap=10, FIXED(80) + GROW(1) + GROW(2) */
+    AronArena arena;
+    aron_arena_init(&arena, 4096);
+
+    {
+        AronLayoutTree tree;
+        aron_layout_tree_init(&tree, &arena);
+
+        AronId row_id = aron_hash_cstr(0, "row_root");
+        AronId c1_id = aron_hash_cstr(0, "c1");
+        AronId c2_id = aron_hash_cstr(0, "c2");
+        AronId c3_id = aron_hash_cstr(0, "c3");
+
+        aron_layout_begin_node(&tree, row_id, &(AronBoxCfg){
+            .id = "row_root",
+            .dir = ARON_DIR_ROW,
+            .width = ARON_FIXED(400.0f),
+            .height = ARON_FIXED(60.0f),
+            .padding = ARON_PAD(10.0f),
+            .gap = 10.0f,
+            .align = ARON_ALIGN_STRETCH
+        });
+        aron_layout_begin_node(&tree, c1_id, &(AronBoxCfg){
+            .width = ARON_FIXED(80.0f),
+            .height = ARON_FIXED(30.0f)
+        });
+        aron_layout_end_node(&tree);
+        aron_layout_begin_node(&tree, c2_id, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .height = ARON_FIT()
+        });
+        aron_layout_end_node(&tree);
+        aron_layout_begin_node(&tree, c3_id, &(AronBoxCfg){
+            .width = ARON_GROW(2.0f),
+            .height = ARON_PCT(0.5f)
+        });
+        aron_layout_end_node(&tree);
+        aron_layout_end_node(&tree);
+
+        aron_layout_solve(&tree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+
+        AronRect r_row = {0}, r1 = {0}, r2 = {0}, r3 = {0};
+        TEST_CHECK(aron_layout_get_rect(&tree, row_id, &r_row));
+        TEST_CHECK(aron_layout_get_rect(&tree, c1_id, &r1));
+        TEST_CHECK(aron_layout_get_rect(&tree, c2_id, &r2));
+        TEST_CHECK(aron_layout_get_rect(&tree, c3_id, &r3));
+
+        TEST_CHECK(test_near_f(r_row.w, 400.0f, 0.01f) && test_near_f(r_row.h, 60.0f, 0.01f));
+        TEST_CHECK(test_near_f(r1.x, 10.0f, 0.1f) && test_near_f(r1.w, 80.0f, 0.1f));
+        TEST_CHECK(test_near_f(r2.x, 100.0f, 0.1f) && test_near_f(r2.w, 93.333f, 0.1f));
+        TEST_CHECK(test_near_f(r3.x, 203.333f, 0.1f) && test_near_f(r3.w, 186.667f, 0.1f));
+        TEST_CHECK(test_near_f(r1.h, 30.0f, 0.1f));
+        TEST_CHECK(test_near_f(r2.h, 40.0f, 0.1f)); /* STRETCH fills inner_h = 40 */
+        TEST_CHECK(test_near_f(r3.h, 20.0f, 0.1f)); /* 50% of 40 = 20 */
+    }
+
+    /* 3. Column with FIT height + wrapped text + min/max clamping + scroll_y + content_height */
+    {
+        aron_arena_reset(&arena);
+        AronLayoutTree tree;
+        aron_layout_tree_init(&tree, &arena);
+
+        AronId col_id = aron_hash_cstr(0, "fit_col");
+        AronId txt_id = aron_hash_cstr(0, "wrap_txt");
+        AronId box2_id = aron_hash_cstr(0, "box2");
+
+        /* width=220, padding=PAD(10) -> inner_w=200.
+           Text len = 35 chars -> 350px unwrapped -> wraps to 2 lines at 200px = 40px height! */
+        const char *msg = "12345678901234567890123456789012345";
+        AronLayoutNode *col = aron_layout_begin_node(&tree, col_id, &(AronBoxCfg){
+            .id = "fit_col",
+            .dir = ARON_DIR_COL,
+            .width = ARON_FIXED(220.0f),
+            .height = ARON_FIT(),
+            .padding = ARON_PAD(10.0f),
+            .gap = 8.0f
+        });
+        TEST_CHECK(col != NULL);
+        aron_layout_add_text_node(&tree, txt_id, ARON_FONT_BODY, msg,
+                                  aron_rgb(0, 0, 0), ARON_TEXT_ALIGN_LEFT, true, NULL);
+        aron_layout_begin_node(&tree, box2_id, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .height = (AronSize){ARON_SIZE_FIT, 0.0f, 25.0f, 50.0f}
+        });
+        aron_layout_end_node(&tree);
+        aron_layout_end_node(&tree);
+
+        aron_layout_solve(&tree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+
+        AronRect rt = {0}, rb2 = {0};
+        TEST_CHECK(aron_layout_get_rect(&tree, txt_id, &rt));
+        TEST_CHECK(aron_layout_get_rect(&tree, box2_id, &rb2));
+
+        TEST_CHECK(test_near_f(rt.w, 200.0f, 0.1f));
+        TEST_CHECK(test_near_f(rt.h, 40.0f, 0.1f));
+        TEST_CHECK(test_near_f(rb2.h, 25.0f, 0.1f)); /* clamped up to min=25 */
+        /* Total FIT height = 10 + 40 + 8 + 25 + 10 = 93 */
+        TEST_CHECK(test_near_f(col->bounds.h, 93.0f, 0.1f));
+        TEST_CHECK(test_near_f(col->content_height, 93.0f, 0.1f));
+
+        /* Clamped max FIT height + scroll_y shifting */
+        aron_arena_reset(&arena);
+        AronLayoutTree stree;
+        aron_layout_tree_init(&stree, &arena);
+
+        AronId scol_id = aron_hash_cstr(0, "scroll_col");
+        AronId sc1_id = aron_hash_cstr(0, "sc1");
+        AronId sc2_id = aron_hash_cstr(0, "sc2");
+        AronLayoutNode *scol = aron_layout_begin_node(&stree, scol_id, &(AronBoxCfg){
+            .dir = ARON_DIR_COL,
+            .width = ARON_FIXED(220.0f),
+            .height = (AronSize){ARON_SIZE_FIT, 0.0f, 0.0f, 100.0f},
+            .padding = ARON_PAD(10.0f),
+            .gap = 10.0f,
+            .clip = true,
+            .scroll_y = true
+        });
+        scol->scroll_y = 35.0f;
+        aron_layout_begin_node(&stree, sc1_id, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .height = ARON_FIXED(70.0f)
+        });
+        aron_layout_end_node(&stree);
+        aron_layout_begin_node(&stree, sc2_id, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .height = ARON_FIXED(80.0f)
+        });
+        aron_layout_end_node(&stree);
+        aron_layout_end_node(&stree);
+
+        aron_layout_solve(&stree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+        AronRect rsc1 = {0}, rsc2 = {0};
+        TEST_CHECK(aron_layout_get_rect(&stree, sc1_id, &rsc1));
+        TEST_CHECK(aron_layout_get_rect(&stree, sc2_id, &rsc2));
+        /* content_height = 10 + 70 + 10 + 80 + 10 = 180; clamped bounds.h = 100 */
+        TEST_CHECK(test_near_f(scol->bounds.h, 100.0f, 0.1f));
+        TEST_CHECK(test_near_f(scol->content_height, 180.0f, 0.1f));
+        TEST_CHECK(test_near_f(rsc1.y, 10.0f - 35.0f, 0.1f));
+        TEST_CHECK(test_near_f(rsc2.y, 90.0f - 35.0f, 0.1f));
+    }
+
+    /* 4. Edge cases: GROW water-filling with max, GROW sum==0, PERCENT, 0-size, justify/align, solve_at */
+    {
+        aron_arena_reset(&arena);
+        AronLayoutTree etree;
+        aron_layout_tree_init(&etree, &arena);
+
+        AronId root_id = aron_hash_cstr(0, "edge_root");
+        AronId g_max = aron_hash_cstr(0, "g_max");
+        AronId g_rem = aron_hash_cstr(0, "g_rem");
+        AronId g_zero = aron_hash_cstr(0, "g_zero");
+        AronId p_clamp = aron_hash_cstr(0, "p_clamp");
+
+        aron_layout_begin_node(&etree, root_id, &(AronBoxCfg){
+            .dir = ARON_DIR_ROW,
+            .width = ARON_FIXED(300.0f),
+            .height = ARON_FIXED(100.0f),
+            .justify = ARON_JUSTIFY_SPACE_BETWEEN,
+            .align = ARON_ALIGN_CENTER
+        });
+        aron_layout_begin_node(&etree, g_max, &(AronBoxCfg){
+            .width = (AronSize){ARON_SIZE_GROW, 1.0f, 0.0f, 50.0f},
+            .height = ARON_FIXED(20.0f)
+        });
+        aron_layout_end_node(&etree);
+        aron_layout_begin_node(&etree, g_rem, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .height = ARON_FIXED(40.0f)
+        });
+        aron_layout_end_node(&etree);
+        aron_layout_begin_node(&etree, g_zero, &(AronBoxCfg){
+            .width = ARON_GROW(0.0f),
+            .height = ARON_FIXED(20.0f)
+        });
+        aron_layout_end_node(&etree);
+        aron_layout_begin_node(&etree, p_clamp, &(AronBoxCfg){
+            .width = ARON_PCT(0.2f), /* 60 */
+            .height = ARON_PCT(1.5f) /* clamped to 100% = 100 */
+        });
+        aron_layout_end_node(&etree);
+        aron_layout_end_node(&etree);
+
+        aron_layout_solve_at(&etree, 25.0f, 40.0f, 800.0f, 600.0f, NULL, NULL);
+
+        AronRect rgm = {0}, rgr = {0}, rgz = {0}, rpc = {0};
+        TEST_CHECK(aron_layout_get_rect(&etree, g_max, &rgm));
+        TEST_CHECK(aron_layout_get_rect(&etree, g_rem, &rgr));
+        TEST_CHECK(aron_layout_get_rect(&etree, g_zero, &rgz));
+        TEST_CHECK(aron_layout_get_rect(&etree, p_clamp, &rpc));
+
+        /* Remaining for GROW = 300 - 60 (pct) = 240 -> g_max caps at 50, g_rem gets 190 */
+        TEST_CHECK(test_near_f(rgm.x, 25.0f, 0.1f) && test_near_f(rgm.w, 50.0f, 0.1f));
+        TEST_CHECK(test_near_f(rgm.y, 40.0f + 40.0f, 0.1f));
+        TEST_CHECK(test_near_f(rgr.w, 190.0f, 0.1f));
+        TEST_CHECK(test_near_f(rgz.w, 0.0f, 0.1f));
+        TEST_CHECK(test_near_f(rpc.w, 60.0f, 0.1f) && test_near_f(rpc.h, 100.0f, 0.1f));
+
+        /* GROW sum == 0 + zero-size container + NaN resilience */
+        aron_arena_reset(&arena);
+        AronLayoutTree ztree;
+        aron_layout_tree_init(&ztree, &arena);
+        AronId zroot_id = aron_hash_cstr(0, "zroot");
+        AronId zc1_id = aron_hash_cstr(0, "zc1");
+        AronId zc2_id = aron_hash_cstr(0, "zc2");
+        aron_layout_begin_node(&ztree, zroot_id, &(AronBoxCfg){
+            .dir = ARON_DIR_ROW,
+            .width = ARON_FIXED(0.0f),
+            .height = ARON_FIXED(0.0f),
+            .padding = ARON_PAD(12.0f),
+            .gap = 8.0f
+        });
+        aron_layout_begin_node(&ztree, zc1_id, &(AronBoxCfg){
+            .width = ARON_GROW(0.0f),
+            .height = ARON_GROW(NAN)
+        });
+        aron_layout_end_node(&ztree);
+        aron_layout_begin_node(&ztree, zc2_id, &(AronBoxCfg){
+            .width = ARON_GROW(-2.0f),
+            .height = ARON_PCT(NAN)
+        });
+        aron_layout_end_node(&ztree);
+        aron_layout_end_node(&ztree);
+
+        aron_layout_solve(&ztree, 0.0f, 0.0f, test_mock_measure_text, NULL);
+        AronRect rzr = {0}, rzc1 = {0}, rzc2 = {0};
+        TEST_CHECK(aron_layout_get_rect(&ztree, zroot_id, &rzr));
+        TEST_CHECK(aron_layout_get_rect(&ztree, zc1_id, &rzc1));
+        TEST_CHECK(aron_layout_get_rect(&ztree, zc2_id, &rzc2));
+        TEST_CHECK(rzr.w == 0.0f && rzr.h == 0.0f);
+        TEST_CHECK(rzc1.w == 0.0f && rzc1.h == 0.0f);
+        TEST_CHECK(rzc2.w == 0.0f && rzc2.h == 0.0f);
+    }
+
+    /* 5. Text FIXED height + padded text wrapping + +INF/min>max clamping + state store + deferred overlay root */
+    {
+        aron_arena_reset(&arena);
+        AronLayoutTree ttree;
+        aron_layout_tree_init(&ttree, &arena);
+
+        AronId trow_id = aron_hash_cstr(0, "trow");
+        AronId t1_id = aron_hash_cstr(0, "t1");
+        AronId t2_id = aron_hash_cstr(0, "t2");
+        AronId tinf_id = aron_hash_cstr(0, "tinf");
+
+        AronLayoutNode *trow = aron_layout_begin_node(&ttree, trow_id, &(AronBoxCfg){
+            .dir = ARON_DIR_ROW,
+            .width = ARON_FIXED(300.0f),
+            .height = ARON_FIT(),
+            .padding = ARON_PAD(5.0f),
+            .gap = 10.0f
+        });
+        /* "Hi" = 20x20 unwrapped; + PAD_XY(8,4) -> fit_w = 36, FIXED height = 48 */
+        aron_layout_add_text_node(&ttree, t1_id, ARON_FONT_BODY, "Hi",
+                                  aron_rgb(0, 0, 0), ARON_TEXT_ALIGN_LEFT, false, &(AronBoxCfg){
+            .width = ARON_FIT(),
+            .height = ARON_FIXED(48.0f),
+            .padding = ARON_PAD_XY(8.0f, 4.0f)
+        });
+        /* Remaining width = 300 - 10 - 10 - 36 - 40(tinf) - 10(gap) = 194 -> inner = 194 - 20 = 174
+           30 chars = 300px -> at 174px = 17 chars/line -> 2 lines = 40px + 10 pad_y = 50px */
+        aron_layout_add_text_node(&ttree, t2_id, ARON_FONT_BODY, "123456789012345678901234567890",
+                                  aron_rgb(0, 0, 0), ARON_TEXT_ALIGN_LEFT, true, &(AronBoxCfg){
+            .width = ARON_GROW(1.0f),
+            .padding = ARON_PAD_XY(10.0f, 5.0f)
+        });
+        /* +INFINITY clamps to max=40; min>max clamps to min=30 */
+        aron_layout_begin_node(&ttree, tinf_id, &(AronBoxCfg){
+            .width = (AronSize){ARON_SIZE_FIXED, INFINITY, 10.0f, 40.0f},
+            .height = (AronSize){ARON_SIZE_FIXED, 10.0f, 30.0f, 15.0f}
+        });
+        aron_layout_end_node(&ttree);
+        aron_layout_end_node(&ttree);
+
+        aron_layout_solve(&ttree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+
+        AronRect rt1 = {0}, rt2 = {0}, rinf = {0};
+        TEST_CHECK(aron_layout_get_rect(&ttree, t1_id, &rt1));
+        TEST_CHECK(aron_layout_get_rect(&ttree, t2_id, &rt2));
+        TEST_CHECK(aron_layout_get_rect(&ttree, tinf_id, &rinf));
+        TEST_CHECK(test_near_f(rt1.w, 36.0f, 0.1f) && test_near_f(rt1.h, 48.0f, 0.1f));
+        TEST_CHECK(test_near_f(rt2.w, 194.0f, 0.1f) && test_near_f(rt2.h, 50.0f, 0.1f));
+        TEST_CHECK(test_near_f(rinf.w, 40.0f, 0.1f) && test_near_f(rinf.h, 30.0f, 0.1f));
+        TEST_CHECK(test_near_f(trow->bounds.h, 60.0f, 0.1f)); /* 5 + 50 + 5 */
+
+        /* Also verify FIXED height on text node drives FIT row height when taller than wrapped text */
+        aron_arena_reset(&arena);
+        AronLayoutTree trow2_tree;
+        aron_layout_tree_init(&trow2_tree, &arena);
+        AronLayoutNode *trow2 = aron_layout_begin_node(&trow2_tree, aron_hash_cstr(0, "trow2"), &(AronBoxCfg){
+            .dir = ARON_DIR_ROW,
+            .width = ARON_FIXED(200.0f),
+            .height = ARON_FIT(),
+            .padding = ARON_PAD(5.0f)
+        });
+        aron_layout_add_text_node(&trow2_tree, aron_hash_cstr(0, "short"), ARON_FONT_BODY, "A",
+                                  aron_rgb(0, 0, 0), ARON_TEXT_ALIGN_LEFT, false, &(AronBoxCfg){
+            .width = ARON_FIT(),
+            .height = ARON_FIXED(48.0f)
+        });
+        aron_layout_end_node(&trow2_tree);
+        aron_layout_solve(&trow2_tree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+        TEST_CHECK(test_near_f(trow2->bounds.h, 58.0f, 0.1f));
+
+        /* State store integration + string-ID auto-hash + deferred overlay root */
+        aron_arena_reset(&arena);
+        AronStateStore lstore;
+        aron_state_store_init(&lstore, 16u);
+        AronId ov_id = aron_hash_cstr(0, "ov_scroll");
+        AronWidgetState *ov_st = aron_state_get(&lstore, ov_id, 1u, &is_new);
+        TEST_CHECK(ov_st != NULL && is_new == true);
+        ov_st->scroll_y = 20.0f;
+
+        AronLayoutTree base_tree;
+        aron_layout_tree_init(&base_tree, &arena);
+        aron_layout_tree_set_state_store(&base_tree, &lstore);
+        aron_layout_begin_node(&base_tree, 0u, &(AronBoxCfg){
+            .id = "base_root",
+            .dir = ARON_DIR_COL,
+            .width = ARON_FIXED(400.0f),
+            .height = ARON_FIXED(300.0f),
+            .padding = ARON_PAD_XY(40.0f, 50.0f)
+        });
+        aron_layout_begin_node(&base_tree, 0u, &(AronBoxCfg){
+            .id = "anchor_btn",
+            .width = ARON_FIXED(120.0f),
+            .height = ARON_FIXED(32.0f)
+        });
+        aron_layout_end_node(&base_tree);
+        aron_layout_end_node(&base_tree);
+
+        AronLayoutTree ov_tree;
+        aron_layout_tree_init(&ov_tree, &arena);
+        aron_layout_tree_set_state_store(&ov_tree, &lstore);
+        AronLayoutNode *ov_root = aron_layout_begin_node(&ov_tree, 0u, &(AronBoxCfg){
+            .id = "ov_scroll",
+            .dir = ARON_DIR_COL,
+            .width = ARON_FIXED(160.0f),
+            .height = (AronSize){ARON_SIZE_FIT, 0.0f, 0.0f, 90.0f},
+            .clip = true,
+            .scroll_y = true
+        });
+        for (int i = 0; i < 3; ++i) {
+            char opt_name[16];
+            snprintf(opt_name, sizeof(opt_name), "opt_%d", i);
+            aron_layout_begin_node(&ov_tree, 0u, &(AronBoxCfg){
+                .id = opt_name,
+                .width = ARON_GROW(1.0f),
+                .height = ARON_FIXED(40.0f)
+            });
+            aron_layout_end_node(&ov_tree);
+        }
+        aron_layout_end_node(&ov_tree);
+
+        /* Solve base first, then solve deferred overlay root anchored below anchor_btn */
+        aron_layout_solve(&base_tree, 800.0f, 600.0f, test_mock_measure_text, NULL);
+        AronLayoutNode *anchor = aron_layout_find_node_by_str(&base_tree, "anchor_btn");
+        TEST_CHECK(anchor != NULL);
+        TEST_CHECK(test_near_f(anchor->bounds.x, 40.0f, 0.1f) && test_near_f(anchor->bounds.y, 50.0f, 0.1f));
+
+        aron_layout_solve_at(&ov_tree, anchor->bounds.x, anchor->bounds.y + anchor->bounds.h + 4.0f,
+                             800.0f, 600.0f, test_mock_measure_text, NULL);
+
+        AronLayoutNode *opt0 = aron_layout_find_node_by_str(&ov_tree, "opt_0");
+        AronLayoutNode *opt2 = aron_layout_find_node_by_str(&ov_tree, "opt_2");
+        TEST_CHECK(ov_root != NULL && opt0 != NULL && opt2 != NULL);
+        TEST_CHECK(ov_root->cfg.clip == true && ov_root->cfg.scroll_y == true);
+        TEST_CHECK(test_near_f(ov_root->bounds.x, 40.0f, 0.1f) && test_near_f(ov_root->bounds.y, 86.0f, 0.1f));
+        TEST_CHECK(test_near_f(ov_root->bounds.w, 160.0f, 0.1f) && test_near_f(ov_root->bounds.h, 90.0f, 0.1f));
+        TEST_CHECK(test_near_f(ov_root->content_height, 120.0f, 0.1f));
+        TEST_CHECK(test_near_f(opt0->bounds.y, 86.0f - 20.0f, 0.1f));
+        TEST_CHECK(test_near_f(opt2->bounds.y, 166.0f - 20.0f, 0.1f));
+
+        AronWidgetState *ov_st_after = aron_state_find(&lstore, ov_id);
+        TEST_CHECK(ov_st_after != NULL);
+        TEST_CHECK(test_near_f(ov_st_after->prev_bounds.x, 40.0f, 0.1f));
+        TEST_CHECK(test_near_f(ov_st_after->prev_bounds.y, 86.0f, 0.1f));
+        TEST_CHECK(test_near_f(ov_st_after->prev_bounds.h, 90.0f, 0.1f));
+        TEST_CHECK(test_near_f(ov_st_after->prev_content.y, 120.0f, 0.1f));
+
+        aron_state_store_destroy(&lstore);
+    }
+
+    aron_arena_destroy(&arena);
+}
+
 int main(void) {
     test_types_and_geometry();
     test_arena_hash_and_utf8();
     test_theme_anim_and_cmdlist();
-    printf("All Task 1-2 tests passed.\n");
+    test_state_gc_and_flexbox_layout();
+    printf("All Task 1-3 tests passed.\n");
     return 0;
 }
