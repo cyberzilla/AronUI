@@ -75,6 +75,14 @@ Targets:
 - `aronui_gallery` — standalone showcase gallery (`aronui_gallery.exe`, `~276 KB`)
 - `aronui_tests` — CTest headless/WARP test suite (`include/aronui/aron_test.h` / `AronTester`)
 
+## Support
+
+If you find AronUI useful and want to support its development, you can donate via PayPal:
+
+[![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=cyberzilla%40ymail.com&item_name=Support+AronUI&currency_code=USD)
+
+Direct PayPal: `cyberzilla@ymail.com`
+
 ## License
 
 Licensed under the [MIT License](LICENSE).
