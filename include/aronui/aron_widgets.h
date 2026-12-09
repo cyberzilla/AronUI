@@ -36,6 +36,8 @@ void aron_titlebar_begin(AronCtx *ui, const char *title, const char *subtitle);
 void aron_titlebar_end(AronCtx *ui);
 
 void aron_card_begin(AronCtx *ui, const char *id, const AronBoxCfg *opt_cfg);
+void aron_card_accent_begin(AronCtx *ui, const char *id, AronTone tone, const AronBoxCfg *opt_cfg);
+void aron_card_header(AronCtx *ui, const char *title, const char *opt_badge, AronTone badge_tone);
 void aron_card_end(AronCtx *ui);
 
 #define ARON_CARD(ui, id_str, ...)                                                                \

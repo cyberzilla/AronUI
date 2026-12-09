@@ -193,3 +193,21 @@ void aron_cmd_push_image(AronCmdList *list, AronImage *img, AronRect bounds, flo
 
     (void)aron_cmdlist_push(list, &cmd);
 }
+
+void aron_cmd_push_line(AronCmdList *list, float x1, float y1, float x2, float y2,
+                        float thickness, AronColor color) {
+    if (list == NULL || thickness <= 0.0f || color.a == 0u) {
+        return;
+    }
+
+    AronCmd cmd = {0};
+    cmd.type = ARON_CMD_LINE;
+    cmd.data.line.x1 = x1;
+    cmd.data.line.y1 = y1;
+    cmd.data.line.x2 = x2;
+    cmd.data.line.y2 = y2;
+    cmd.data.line.thickness = thickness;
+    cmd.data.line.color = color;
+
+    (void)aron_cmdlist_push(list, &cmd);
+}

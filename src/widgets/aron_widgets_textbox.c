@@ -501,7 +501,7 @@ bool aron_textbox(AronCtx *ui, const char *id_str, char *buf, size_t cap, const 
         .id = id_str,
         .width = (cfg.width > 0.0f) ? ARON_FIXED(cfg.width) : ARON_GROW(1.0f),
         .height = (cfg.height > 0.0f) ? ARON_FIXED(cfg.height) : ARON_FIXED(default_h),
-        .radius = th->radius_md,
+        .radius = th->btn_radius,
         .bg = cfg.readonly ? th->layer_subtle : th->layer_card,
         .border = focused ? th->border_focus : (hovered ? th->text_secondary : th->border_control),
         .border_width = focused ? 1.5f : 1.0f,

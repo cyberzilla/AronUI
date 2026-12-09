@@ -11,6 +11,7 @@ typedef struct AronGalleryState {
     int nav_page;
     int overview_tab;
     int theme_choice;
+    int style_choice;
     int backdrop_choice;
     bool notify_enabled;
     bool auto_sync;

@@ -1641,7 +1641,10 @@ static void test_gallery_snapshot_light_and_dark(void) {
     aron_tester_mouse_click(t, tab_metrics.x + tab_metrics.w * 0.5f, tab_metrics.y + tab_metrics.h * 0.5f);
     TEST_CHECK(st.overview_tab == 1);
 
-    /* Switch to Dark mode and verify pixel luminance shift + 144 DPI */
+    /* Verify AceLite navbar color (#438EB9) vs dark (#2C6AA0) & Plum skin (#C6487E) */
+    AronColor nav_light = aron_tester_sample_pixel(t, 360, 22);
+    TEST_CHECK(nav_light.b > nav_light.r);
+
     aron_set_theme_mode(aron_tester_ctx(t), ARON_THEME_DARK);
     aron_tester_render(t);
     aron_tester_render(t);
@@ -1649,6 +1652,13 @@ static void test_gallery_snapshot_light_and_dark(void) {
     TEST_CHECK(light_px.r != dark_px.r || light_px.g != dark_px.g || light_px.b != dark_px.b);
     TEST_CHECK(aron_tester_save_png(t, "test_artifacts/gallery_dark.png"));
 
+    aron_set_theme_style(aron_tester_ctx(t), ARON_STYLE_ACE_PLUM);
+    TEST_CHECK(aron_get_theme_style(aron_tester_ctx(t)) == ARON_STYLE_ACE_PLUM);
+    aron_tester_render(t);
+    AronColor nav_plum = aron_tester_sample_pixel(t, 360, 22);
+    TEST_CHECK(nav_plum.r > nav_plum.b);
+
+    aron_set_theme_style(aron_tester_ctx(t), ARON_STYLE_ACELITE);
     aron_tester_set_dpi(t, 144u);
     aron_tester_render(t);
     AronColor dark_144 = aron_tester_sample_pixel(t, 480, 420);

@@ -56,8 +56,16 @@ static void aron__paint_chevron(AronCtx *ui, const AronLayoutNode *node,
     if (node == NULL || cmds == NULL || p == NULL) {
         return;
     }
-    aron_cmd_push_text(cmds, ARON_FONT_CAPTION, p->open ? "\xE2\x96\xB4" : "\xE2\x96\xBE",
-                       node->bounds, p->color, ARON_TEXT_ALIGN_CENTER, false);
+    AronRect b = node->bounds;
+    float cx = b.x + b.w * 0.5f;
+    float cy = b.y + b.h * 0.5f;
+    if (p->open) {
+        aron_cmd_push_line(cmds, cx - 3.5f, cy + 1.5f, cx, cy - 2.0f, 1.4f, p->color);
+        aron_cmd_push_line(cmds, cx, cy - 2.0f, cx + 3.5f, cy + 1.5f, 1.4f, p->color);
+    } else {
+        aron_cmd_push_line(cmds, cx - 3.5f, cy - 1.5f, cx, cy + 2.0f, 1.4f, p->color);
+        aron_cmd_push_line(cmds, cx, cy + 2.0f, cx + 3.5f, cy - 1.5f, 1.4f, p->color);
+    }
 }
 
 static void aron__handle_scroll_input(AronCtx *ui, AronId id, AronWidgetState *st,
@@ -301,7 +309,7 @@ bool aron_combobox(AronCtx *ui, const char *id_str, const char **items, int coun
         .align = ARON_ALIGN_CENTER,
         .padding = ARON_PAD_XY(12.0f, 0.0f),
         .gap = 8.0f,
-        .radius = th->radius_md,
+        .radius = th->btn_radius,
         .bg = hovered ? th->control_hover : th->layer_card,
         .border = (focused || is_open) ? th->border_focus : th->border_control,
         .border_width = (focused || is_open) ? 1.5f : 1.0f
@@ -437,32 +445,41 @@ bool aron_modal_begin(AronCtx *ui, const char *id_str, const char *title, bool *
         .dir = ARON_DIR_COL,
         .width = ARON_FIXED(mw),
         .height = ARON_FIT(),
-        .padding = ARON_PAD(20.0f),
+        .padding = ARON_PAD(16.0f),
         .gap = 12.0f,
-        .radius = th->radius_lg,
+        .radius = th->radius_md,
         .bg = th->popup,
         .border = th->border_card,
         .border_width = 1.0f,
         .shadow = true
     });
 
-    /* Modal header row */
-    aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__modal_hdr"), &(AronBoxCfg){
+    /* Modal header row (AceLite card-header style) */
+    AronLayoutNode *hdr = aron_layout_begin_node(ui->active_tree, aron_ctx_make_id(ui, "__modal_hdr"), &(AronBoxCfg){
         .dir = ARON_DIR_ROW,
         .width = ARON_GROW(1.0f),
-        .height = ARON_FIT(),
+        .height = ARON_FIXED(36.0f),
         .justify = ARON_JUSTIFY_SPACE_BETWEEN,
-        .align = ARON_ALIGN_CENTER
+        .align = ARON_ALIGN_CENTER,
+        .padding = ARON_PAD_XY(10.0f, 0.0f),
+        .radius = th->radius_sm
     });
-    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_SUBTITLE,
-                              title ? title : "", th->text_primary, ARON_TEXT_ALIGN_LEFT, false, NULL);
-    if (aron_button(ui, "\xC3\x97", &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 30.0f, .height = 28.0f})) {
+    if (hdr != NULL) {
+        hdr->has_custom_rect = true;
+        hdr->custom_rect.color = th->card_header_top;
+        hdr->custom_rect.color2 = th->card_header_bot;
+        hdr->custom_rect.has_gradient = true;
+        hdr->custom_rect.radius = th->radius_sm;
+        hdr->custom_rect.border_color = th->card_header_border;
+        hdr->custom_rect.border_width = 1.0f;
+    }
+    aron_layout_add_text_node(ui->active_tree, aron_ctx_make_id(ui, NULL), ARON_FONT_BODY_BOLD,
+                              title ? title : "", th->text_heading, ARON_TEXT_ALIGN_LEFT, false, NULL);
+    if (aron_button(ui, "\xC3\x97", &(AronBtnCfg){.kind = ARON_BTN_SUBTLE, .width = 28.0f, .height = 26.0f})) {
         *open = false;
         aron_ctx_request_relayout(ui);
     }
     aron_layout_end_node(ui->active_tree);
-
-    aron_divider(ui);
     return true;
 }
 

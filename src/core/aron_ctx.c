@@ -25,9 +25,10 @@ static void aron__ctx_sync_theme(AronCtx *ui) {
     } else if (ui->theme_mode == ARON_THEME_SYSTEM) {
         dark = ui->system_dark;
     }
-    ui->theme = aron_theme_preset(dark);
-    if (ui->theme_mode == ARON_THEME_SYSTEM && ui->system_accent.a == 255u) {
-        /* Blend subtle system accent into preset accent while maintaining readable contrast */
+    ui->theme = aron_theme_preset_style(dark, ui->theme_style);
+    if (ui->theme_style == ARON_STYLE_FLUENT &&
+        ui->theme_mode == ARON_THEME_SYSTEM && ui->system_accent.a == 255u) {
+        /* Blend subtle system accent into Fluent preset accent while maintaining readable contrast */
         ui->theme.accent = ui->system_accent;
         ui->theme.accent_hover = aron_color_lerp(
             ui->system_accent, dark ? aron_rgb(255, 255, 255) : aron_rgb(0, 0, 0), 0.14f);
@@ -753,7 +754,7 @@ static AronCtx *aron__ctx_alloc(const AronAppConfig *cfg, bool headless,
             free(ui);
             return NULL;
         }
-        ui->theme = aron_theme_preset(ui->theme_mode == ARON_THEME_DARK);
+        ui->theme = aron_theme_preset_style(ui->theme_mode == ARON_THEME_DARK, ui->theme_style);
         return ui;
     }
 
@@ -935,6 +936,19 @@ void aron_set_theme_mode(AronCtx *ui, AronThemeMode mode) {
 
 AronThemeMode aron_get_theme_mode(const AronCtx *ui) {
     return (ui != NULL) ? ui->theme_mode : ARON_THEME_LIGHT;
+}
+
+void aron_set_theme_style(AronCtx *ui, AronThemeStyle style) {
+    if (ui == NULL) return;
+    if (ui->theme_style != style) {
+        ui->theme_style = style;
+        aron__ctx_sync_theme(ui);
+        aron_invalidate(ui);
+    }
+}
+
+AronThemeStyle aron_get_theme_style(const AronCtx *ui) {
+    return (ui != NULL) ? ui->theme_style : ARON_STYLE_ACELITE;
 }
 
 void aron_set_backdrop(AronCtx *ui, AronBackdropMode mode) {

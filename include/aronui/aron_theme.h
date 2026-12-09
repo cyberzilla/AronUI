@@ -16,6 +16,13 @@ typedef enum {
 } AronThemeMode;
 
 typedef enum {
+    ARON_STYLE_ACELITE = 0,
+    ARON_STYLE_FLUENT,
+    ARON_STYLE_ACE_PLUM,
+    ARON_STYLE_ACE_SILVER
+} AronThemeStyle;
+
+typedef enum {
     ARON_BACKDROP_SOLID = 0,
     ARON_BACKDROP_MICA,
     ARON_BACKDROP_MICA_ALT,
@@ -40,8 +47,25 @@ typedef struct AronTheme {
     AronColor layer_card;
     AronColor layer_subtle;
     AronColor titlebar;
+    AronColor titlebar_fg;
+    AronColor titlebar_hover;
     AronColor popup;
     AronColor overlay_scrim;
+
+    /* Sidebar & Card Header tokens (AceLite chrome) */
+    AronColor sidebar_bg;
+    AronColor sidebar_border;
+    AronColor sidebar_item_border;
+    AronColor sidebar_text;
+    AronColor sidebar_hover_bg;
+    AronColor sidebar_hover_fg;
+    AronColor sidebar_active_bg;
+    AronColor sidebar_active_fg;
+    AronColor sidebar_active_bar;
+
+    AronColor card_header_top;
+    AronColor card_header_bot;
+    AronColor card_header_border;
 
     /* Strokes */
     AronColor border_card;
@@ -51,6 +75,7 @@ typedef struct AronTheme {
 
     /* Text */
     AronColor text_primary;
+    AronColor text_heading;
     AronColor text_secondary;
     AronColor text_disabled;
     AronColor text_on_accent;
@@ -86,6 +111,7 @@ typedef struct AronTheme {
     float shadow_lg;
 
     /* Corner radii */
+    float btn_radius;
     float radius_sm;
     float radius_md;
     float radius_lg;
@@ -96,6 +122,7 @@ typedef struct AronTheme {
 } AronTheme;
 
 AronTheme aron_theme_preset(bool dark);
+AronTheme aron_theme_preset_style(bool dark, AronThemeStyle style);
 
 #ifdef __cplusplus
 }

@@ -83,6 +83,7 @@ struct AronPlatformWindow {
 
     wchar_t high_surrogate;
     bool tracking_mouse_leave;
+    bool tracking_nc_leave;
     bool should_quit;
 };
 
@@ -577,14 +578,111 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
 
     case WM_MOUSELEAVE: {
         w->tracking_mouse_leave = false;
+        POINT pt;
+        GetCursorPos(&pt);
+        ScreenToClient(hwnd, &pt);
+        float dx = aron__px_to_dip(pt.x, w->dpi);
+        float dy = aron__px_to_dip(pt.y, w->dpi);
+        /* Only clear hover if cursor actually exited window or caption */
+        RECT wr;
+        GetWindowRect(hwnd, &wr);
+        POINT spt = {pt.x, pt.y};
+        ClientToScreen(hwnd, &spt);
+        if (!PtInRect(&wr, spt)) {
+            dx = -10000.0f;
+            dy = -10000.0f;
+        }
         AronPlatformEvent ev;
         memset(&ev, 0, sizeof(ev));
         ev.type = ARON_PLAT_EVT_MOUSE_MOVE;
-        ev.x = -10000.0f;
-        ev.y = -10000.0f;
+        ev.x = dx;
+        ev.y = dy;
         aron__emit_event(w, &ev);
         return 0;
     }
+
+    case WM_NCMOUSEMOVE:
+        if (w->custom_titlebar && (wp == HTMINBUTTON || wp == HTMAXBUTTON || wp == HTCLOSE || wp == HTCAPTION)) {
+            if (!w->tracking_nc_leave) {
+                TRACKMOUSEEVENT tme;
+                memset(&tme, 0, sizeof(tme));
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE | TME_NONCLIENT;
+                tme.hwndTrack = hwnd;
+                TrackMouseEvent(&tme);
+                w->tracking_nc_leave = true;
+            }
+            POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd, &pt);
+            AronPlatformEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = ARON_PLAT_EVT_MOUSE_MOVE;
+            ev.x = aron__px_to_dip(pt.x, w->dpi);
+            ev.y = aron__px_to_dip(pt.y, w->dpi);
+            ev.mods = aron__current_mods();
+            aron__emit_event(w, &ev);
+            if (wp != HTCAPTION) {
+                return 0;
+            }
+        }
+        break;
+
+    case WM_NCMOUSELEAVE: {
+        w->tracking_nc_leave = false;
+        POINT spt;
+        GetCursorPos(&spt);
+        POINT cpt = spt;
+        ScreenToClient(hwnd, &cpt);
+        RECT cr;
+        GetClientRect(hwnd, &cr);
+        if (!PtInRect(&cr, cpt)) {
+            AronPlatformEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = ARON_PLAT_EVT_MOUSE_MOVE;
+            ev.x = -10000.0f;
+            ev.y = -10000.0f;
+            aron__emit_event(w, &ev);
+        }
+        return 0;
+    }
+
+    case WM_NCLBUTTONDOWN:
+        if (w->custom_titlebar && (wp == HTMINBUTTON || wp == HTMAXBUTTON || wp == HTCLOSE)) {
+            POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd, &pt);
+            SetCapture(hwnd);
+            AronPlatformEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = ARON_PLAT_EVT_MOUSE_BUTTON;
+            ev.x = aron__px_to_dip(pt.x, w->dpi);
+            ev.y = aron__px_to_dip(pt.y, w->dpi);
+            ev.mods = aron__current_mods();
+            ev.down = true;
+            ev.button = 0;
+            aron__emit_event(w, &ev);
+            return 0;
+        }
+        break;
+
+    case WM_NCLBUTTONUP:
+        if (w->custom_titlebar && (wp == HTMINBUTTON || wp == HTMAXBUTTON || wp == HTCLOSE)) {
+            POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd, &pt);
+            if (GetCapture() == hwnd) {
+                ReleaseCapture();
+            }
+            AronPlatformEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = ARON_PLAT_EVT_MOUSE_BUTTON;
+            ev.x = aron__px_to_dip(pt.x, w->dpi);
+            ev.y = aron__px_to_dip(pt.y, w->dpi);
+            ev.mods = aron__current_mods();
+            ev.down = false;
+            ev.button = 0;
+            aron__emit_event(w, &ev);
+            return 0;
+        }
+        break;
 
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
@@ -728,7 +826,12 @@ static LRESULT CALLBACK aron__win32_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
     }
 
     case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT) {
+        if (LOWORD(lp) == HTMINBUTTON || LOWORD(lp) == HTMAXBUTTON || LOWORD(lp) == HTCLOSE) {
+            if (w->cur_arrow != NULL) {
+                SetCursor(w->cur_arrow);
+                return TRUE;
+            }
+        } else if (LOWORD(lp) == HTCLIENT) {
             HCURSOR hc = w->cur_arrow;
             switch (w->active_cursor) {
             case ARON_CURSOR_HAND:    hc = w->cur_hand; break;

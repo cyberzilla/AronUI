@@ -50,6 +50,8 @@ void aron_pop_id(AronCtx *ui);
 const AronTheme *aron_get_theme(const AronCtx *ui);
 void aron_set_theme_mode(AronCtx *ui, AronThemeMode mode);
 AronThemeMode aron_get_theme_mode(const AronCtx *ui);
+void aron_set_theme_style(AronCtx *ui, AronThemeStyle style);
+AronThemeStyle aron_get_theme_style(const AronCtx *ui);
 void aron_set_backdrop(AronCtx *ui, AronBackdropMode mode);
 AronBackdropMode aron_get_backdrop(const AronCtx *ui);
 float aron_get_dpi_scale(const AronCtx *ui);

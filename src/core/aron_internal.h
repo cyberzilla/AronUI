@@ -65,9 +65,19 @@ typedef enum {
     ARON_CMD_CLIP_PUSH,
     ARON_CMD_CLIP_POP,
     ARON_CMD_IMAGE,
+    ARON_CMD_LINE,
     ARON_CMD_BLUR_REGION_RESERVED,
     ARON_CMD_CUSTOM_PASS_RESERVED
 } AronCmdType;
+
+typedef struct AronCmdLine {
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+    float thickness;
+    AronColor color;
+} AronCmdLine;
 
 typedef struct AronCmdRect {
     AronRect bounds;
@@ -128,6 +138,7 @@ typedef struct AronCmd {
         AronCmdText text;
         AronCmdClip clip;
         AronCmdImage image;
+        AronCmdLine line;
         AronCmdBlurReserved blur_reserved;
         AronCmdCustomReserved custom_reserved;
     } data;
@@ -151,6 +162,8 @@ void aron_cmd_push_text(AronCmdList *list, AronFontRole role, const char *utf8,
 void aron_cmd_push_clip(AronCmdList *list, AronRect r, float radius);
 void aron_cmd_pop_clip(AronCmdList *list);
 void aron_cmd_push_image(AronCmdList *list, AronImage *img, AronRect bounds, float radius);
+void aron_cmd_push_line(AronCmdList *list, float x1, float y1, float x2, float y2,
+                        float thickness, AronColor color);
 
 /* ---- Render backend vtable ---- */
 
@@ -472,6 +485,7 @@ struct AronCtx {
     AronId hovered_id;
 
     AronThemeMode theme_mode;
+    AronThemeStyle theme_style;
     AronTheme theme;
     bool system_dark;
     AronColor system_accent;

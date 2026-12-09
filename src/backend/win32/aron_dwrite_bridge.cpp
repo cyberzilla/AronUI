@@ -66,6 +66,7 @@ struct AronD2dCtx {
     ID2D1DeviceContext *dc;
     ID2D1Bitmap1 *target_bmp;
     ID2D1SolidColorBrush *solid_brush;
+    ID2D1StrokeStyle *round_stroke;
     ClipEntry clips[ARON_D2D_MAX_CLIP_STACK];
     int clip_depth;
     bool in_draw;
@@ -515,6 +516,9 @@ AronD2dCtx *aron_d2d_create(void *dxgi_device_void) {
 
     D2D1_COLOR_F white = {1.0f, 1.0f, 1.0f, 1.0f};
     (void)ctx->dc->CreateSolidColorBrush(&white, NULL, &ctx->solid_brush);
+    D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+    (void)ctx->factory->CreateStrokeStyle(&sp, NULL, 0, &ctx->round_stroke);
     return ctx;
 }
 
@@ -535,6 +539,10 @@ void aron_d2d_destroy(AronD2dCtx *d2d) {
     if (d2d->solid_brush) {
         d2d->solid_brush->Release();
         d2d->solid_brush = NULL;
+    }
+    if (d2d->round_stroke) {
+        d2d->round_stroke->Release();
+        d2d->round_stroke = NULL;
     }
     if (d2d->dc) {
         d2d->dc->Release();
@@ -700,6 +708,14 @@ bool aron_d2d_submit_cmds(AronD2dCtx *d2d, AronDwCtx *dw, const AronCmd *cmds, s
         switch (cmd->type) {
         case ARON_CMD_RECT:
             d2d_draw_rect_cmd(d2d, &cmd->data.rect);
+            break;
+        case ARON_CMD_LINE:
+            if (d2d->solid_brush && cmd->data.line.color.a > 0u && cmd->data.line.thickness > 0.0f) {
+                d2d->solid_brush->SetColor(d2d_color(cmd->data.line.color));
+                D2D1_POINT_2F p0 = {cmd->data.line.x1, cmd->data.line.y1};
+                D2D1_POINT_2F p1 = {cmd->data.line.x2, cmd->data.line.y2};
+                d2d->dc->DrawLine(p0, p1, d2d->solid_brush, cmd->data.line.thickness, d2d->round_stroke);
+            }
             break;
         case ARON_CMD_TEXT:
             if (dw) {
